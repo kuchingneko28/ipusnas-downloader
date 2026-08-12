@@ -13,6 +13,22 @@ import { extractBookId } from '../../utils/book-id';
 import { logger, promptText, spinner, withSpinner } from '../ui';
 import { runCommand } from './run';
 
+/**
+ * Resolve an archive entry path and verify it stays inside extractDir.
+ *
+ * The archive comes from a remote CDN we don't control. adm-zip sanitizes its
+ * own extraction, but the raw entry names are used again here to re-read the
+ * extracted files — a crafted entry name like `../secret` would otherwise
+ * escape the extraction directory.
+ */
+function resolveEntryPath(extractDir: string, entryName: string): string {
+  const resolved = path.resolve(extractDir, entryName);
+  if (resolved !== extractDir && !resolved.startsWith(extractDir + path.sep)) {
+    throw new Error(`Archive entry escapes the extraction directory: ${entryName}`);
+  }
+  return resolved;
+}
+
 export async function downloadCommand(bookId?: string, title?: string): Promise<void> {
   if (!bookId) {
     bookId = extractBookId(await promptText('Book ID or URL'));
@@ -111,7 +127,7 @@ export async function downloadCommand(bookId?: string, title?: string): Promise<
         const pdfSpinner = spinner();
         pdfSpinner.start('Decrypting PDF...');
         try {
-          await decryptPdf(path.join(extractDir, mocoEntry.entryName), finalPdf, pdfPassword);
+          await decryptPdf(resolveEntryPath(extractDir, mocoEntry.entryName), finalPdf, pdfPassword);
           pdfSpinner.stop(`Saved: ${finalPdf}`);
         } catch (err: unknown) {
           pdfSpinner.stop('Decryption failed');
@@ -120,7 +136,7 @@ export async function downloadCommand(bookId?: string, title?: string): Promise<
       } else {
         const finalEpub = path.join(outDir, `${safeTitle}_decrypted.epub`);
         const epubSpinner = spinner();
-        epubSpinner.start('Rebuilding EPUB...');
+        epubSpinner.start('Rebuilding EPUB archive...');
         try {
           // Rebuild the epub so mimetype is the first entry and stored
           // (uncompressed) per the OCF spec. adm-zip's addFile() forces
@@ -130,14 +146,17 @@ export async function downloadCommand(bookId?: string, title?: string): Promise<
           const mimetypeContent = fs.readFileSync(path.join(extractDir, 'mimetype'));
           const mimetypeEntry = epubZip.addFile('mimetype', mimetypeContent);
           mimetypeEntry.header.method = 0; // STORED — never compress the mimetype
+          let fileCount = 1;
           for (const entry of zip.getEntries()) {
             if (entry.entryName.toLowerCase() === 'mimetype' || entry.isDirectory) continue;
-            const fullPath = path.join(extractDir, entry.entryName);
+            const fullPath = resolveEntryPath(extractDir, entry.entryName);
             if (fs.existsSync(fullPath)) {
               epubZip.addLocalFile(fullPath, path.dirname(entry.entryName).replace(/\\/g, '/'));
+              fileCount++;
             }
           }
           epubZip.writeZip(finalEpub);
+          logger.debug(`[DOWNLOAD] rebuilt EPUB with ${fileCount} files`);
           epubSpinner.stop(`Saved: ${finalEpub}`);
         } catch (err: unknown) {
           epubSpinner.stop('Rebuild failed');

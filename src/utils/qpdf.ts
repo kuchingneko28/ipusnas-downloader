@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { logger } from '../cli/ui';
 
-function findQpdf(): string {
+export function findQpdf(): string {
   if (process.env.QPDF_PATH && fs.existsSync(process.env.QPDF_PATH)) return process.env.QPDF_PATH;
 
   const binaryName = os.platform() === 'win32' ? 'qpdf.exe' : 'qpdf';
@@ -11,6 +11,14 @@ function findQpdf(): string {
   if (fs.existsSync(localBin)) return localBin;
 
   return binaryName;
+}
+
+export function isQpdfAvailable(): boolean {
+  const binary = findQpdf();
+  if (path.isAbsolute(binary)) {
+    return fs.existsSync(binary);
+  }
+  return Bun.which(binary) !== null;
 }
 
 /**

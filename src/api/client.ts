@@ -5,6 +5,7 @@
 import { encryptPp2Borrow, popHeaders, type PopHeaders } from '../core/crypto';
 import { getSession, saveSession } from '../core/config';
 import { attestDevice, loginUser, BASE, HEADERS } from './auth';
+import { extractApiError, extractApiErrorText } from './errors';
 import { logger } from '../cli/ui';
 import type { AccessData, Book, BookDetail, Epustaka, LoginData, Profile, ShelfItem } from './types';
 
@@ -82,9 +83,12 @@ async function apiGet<T>(url: string): Promise<T> {
     response = await fetch(url, { headers: { ...HEADERS, Authorization: `Bearer ${token}` } });
   }
 
+  if (!response.ok) {
+    const serverMessage = await extractApiErrorText(response);
+    throw new Error(`API request failed: ${response.status} ${serverMessage}`.trim());
+  }
+
   const responseJson = (await response.json()) as Record<string, unknown>;
-  if (!response.ok) throw new Error(`API request failed: ${response.status} ${JSON.stringify(responseJson)}`);
-  logger.debug(`[API] Response: ${JSON.stringify(responseJson).slice(0, 200)}`);
   return (responseJson.data ?? responseJson) as T;
 }
 
@@ -144,10 +148,15 @@ async function trustPost<T>(path: string, body: Record<string, unknown>, deviceT
     response = await fetch(url, { method: 'POST', headers, body: bodyString });
   }
 
+  if (!response.ok) {
+    const serverMessage = await extractApiErrorText(response);
+    throw new Error(`API error: ${serverMessage || `status ${response.status}`}`);
+  }
+
   const responseJson = (await response.json()) as { data?: T; [key: string]: unknown };
-  logger.debug(`[API] Response: ${JSON.stringify(responseJson).slice(0, 300)}`);
-  if (!response.ok || responseJson.error || responseJson.success === false) {
-    throw new Error(`API error: ${responseJson.message || JSON.stringify(responseJson)}`);
+  if (responseJson.error || responseJson.success === false) {
+    const serverMessage = extractApiError(responseJson);
+    throw new Error(`API error: ${serverMessage || `status ${response.status}`}`);
   }
   return (responseJson.data ?? responseJson) as T;
 }
@@ -235,6 +244,8 @@ export async function returnBook(borrowId: string): Promise<void> {
     headers: { ...HEADERS, Authorization: `Bearer ${token}` },
     body: JSON.stringify({ borrow_id: borrowId }),
   });
-  if (!response.ok)
-    throw new Error(`Return failed (${response.status}): ${await response.text().catch(() => response.statusText)}`);
+  if (!response.ok) {
+    const serverMessage = await extractApiErrorText(response);
+    throw new Error(`Return failed (${response.status}): ${serverMessage || response.statusText}`);
+  }
 }

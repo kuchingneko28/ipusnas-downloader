@@ -100,8 +100,11 @@ export function saveSession(updatedSession: SessionData) {
 
   try {
     fs.writeFileSync(configPath, JSON.stringify(merged, null, 2), 'utf-8');
-  } catch (err) {
-    logger.error(`Failed to save config: ${(err as Error).message}`);
+  } catch (err: unknown) {
+    // Persisting the session is the point of this call — a failed write must
+    // surface or callers will report "Logged in!" / "Done." while the session
+    // was never stored and the next run starts logged out.
+    throw new Error(`Failed to save session to ${configPath}: ${(err as Error).message}`);
   }
 }
 

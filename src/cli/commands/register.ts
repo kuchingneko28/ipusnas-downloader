@@ -58,7 +58,7 @@ async function extractAdbAttestation(): Promise<{ token: string; nonce: string }
     const tokenMatch = log.match(/integrity_token:\s*([A-Za-z0-9_.\-]+)/);
     const nonceMatch = log.match(/nonce:\s*([A-Za-z0-9_.\-]+)/);
     if (tokenMatch && nonceMatch) {
-      logger.debug(`[REGISTER] token=${tokenMatch[1].slice(0, 20)}... nonce=${nonceMatch[1].slice(0, 20)}...`);
+      logger.debug('[REGISTER] integrity token and nonce captured from logcat');
       return { token: tokenMatch[1], nonce: nonceMatch[1] };
     }
     logger.debug('[REGISTER] token/nonce not found');

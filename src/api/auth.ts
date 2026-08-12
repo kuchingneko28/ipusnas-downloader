@@ -5,6 +5,7 @@
 import { generateP256KeyPair, popHeaders, type JwkPublicKey } from '../core/crypto';
 import { getSession, saveSession, type SessionData } from '../core/config';
 import { logger } from '../cli/ui';
+import { extractApiError, extractApiErrorText } from './errors';
 import type { AttestResponse, LoginData, LoginResponse, NonceResponse } from './types';
 
 // ─── Endpoints ───────────────────────────────────────────────────────────────
@@ -58,7 +59,10 @@ async function refreshAttestation(session: SessionData): Promise<string> {
     body,
   });
 
-  if (!response.ok) throw new Error(`Attestation refresh failed: ${response.status} ${await response.text()}`);
+  if (!response.ok) {
+    const serverMessage = await extractApiErrorText(response);
+    throw new Error(`Attestation refresh failed: ${response.status} ${serverMessage}`.trim());
+  }
 
   const responseBody = (await response.json()) as Record<string, unknown>;
   const responseData = (responseBody.data ?? responseBody) as Record<string, unknown>;
@@ -115,11 +119,16 @@ async function postAttest(
     headers: { ...TRUST_HEADERS, ...signedHeaders },
     body,
   });
-  if (!response.ok) throw new Error(`${label} failed: ${response.status} ${await response.text()}`);
+  if (!response.ok) {
+    const serverMessage = await extractApiErrorText(response);
+    throw new Error(`${label} failed: ${response.status} ${serverMessage}`.trim());
+  }
   const responseBody = (await response.json()) as AttestResponse & { data?: AttestResponse };
   const attestationData = responseBody.data ?? responseBody;
-  if (responseBody.success === false || !attestationData.access_token)
-    throw new Error(`${label} failed: ${JSON.stringify(responseBody)}`);
+  if (responseBody.success === false || !attestationData.access_token) {
+    const serverMessage = extractApiError(responseBody as Record<string, unknown>);
+    throw new Error(`${label} failed: ${serverMessage || 'no access_token in response'}`);
+  }
   return attestationData as AttestResponse & { access_token: string };
 }
 
@@ -204,7 +213,9 @@ export async function loginUser(email?: string, password?: string): Promise<Logi
   try {
     loginBody = JSON.parse(text);
   } catch {
-    throw new Error(`Login failed (not JSON): ${response.status} ${text.slice(0, 100)}`);
+    // The body was not JSON — never embed it (it could carry the user's
+    // credentials echoed back); the status is enough to act on.
+    throw new Error(`Login failed (not JSON): ${response.status}`);
   }
 
   if (!response.ok || (!loginBody.success && !loginBody.data)) {
