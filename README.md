@@ -4,6 +4,7 @@ A CLI tool to search, borrow, download, and decrypt books from the iPusnas (Nati
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Version](https://img.shields.io/badge/version-1.1.0-green)
+![CI](https://github.com/kuchingneko28/ipusnas-downloader/actions/workflows/ci.yml/badge.svg)
 
 ## Features
 

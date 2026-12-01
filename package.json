@@ -22,6 +22,14 @@
   ],
   "author": "kuchingneko",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kuchingneko28/ipusnas-downloader.git"
+  },
+  "homepage": "https://github.com/kuchingneko28/ipusnas-downloader#readme",
+  "bugs": {
+    "url": "https://github.com/kuchingneko28/ipusnas-downloader/issues"
+  },
   "engines": {
     "bun": ">=1.4.0"
   },
