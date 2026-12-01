@@ -3,7 +3,7 @@
 A CLI tool to search, borrow, download, and decrypt books from the iPusnas (National Library of Indonesia) digital library ecosystem.
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Version](https://img.shields.io/badge/version-1.0.0-green)
+![Version](https://img.shields.io/badge/version-1.1.0-green)
 
 ## Features
 
