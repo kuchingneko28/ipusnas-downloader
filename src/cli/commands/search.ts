@@ -1,5 +1,5 @@
 import type { CAC } from 'cac';
-import { listShelf, searchBooks } from '../../api/client';
+import { listAllShelf, searchBooks } from '../../api/client';
 import type { Book } from '../../api/types';
 import {
   isInteractive,
@@ -19,6 +19,12 @@ const log = logger.scope('search');
 type SelectValue = Book | '__next' | '__prev' | null;
 type ActionValue = 'borrow' | 'back' | null;
 
+export interface SearchOptions {
+  limit?: string;
+  offset?: string;
+  all?: boolean;
+}
+
 export interface SearchBook extends Book {
   borrowed: boolean;
 }
@@ -30,11 +36,22 @@ export interface SearchResult {
   hasMore: boolean;
 }
 
-async function searchCommand(query?: string): Promise<SearchResult | undefined> {
+function positiveInt(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function nonNegativeInt(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+async function searchCommand(query?: string, options: SearchOptions = {}): Promise<SearchResult | undefined> {
   const activeQuery = query || (await promptText('Search query'));
   if (!activeQuery) return undefined;
 
-  let offset = 0;
+  const pageSize = positiveInt(options.limit, PAGE);
+  let offset = nonNegativeInt(options.offset, 0);
   let results: Book[] = [];
   let hasMore = false;
   const borrowedIds = new Set<string>();
@@ -44,7 +61,7 @@ async function searchCommand(query?: string): Promise<SearchResult | undefined> 
     if (shelfLoaded) return;
     shelfLoaded = true;
     try {
-      const shelf = await listShelf();
+      const shelf = await listAllShelf();
       for (const item of shelf) {
         borrowedIds.add(item.book_id);
         borrowedIds.add(item.id);
@@ -56,13 +73,31 @@ async function searchCommand(query?: string): Promise<SearchResult | undefined> 
     }
   }
 
-  async function loadPage(): Promise<void> {
-    const load = () => searchBooks(activeQuery, PAGE, offset);
-    results = isInteractive() ? await withSpinner(`Searching "${activeQuery}"...`, load) : await load();
-    hasMore = results.length === PAGE;
+  async function fetchPage(cursor: number): Promise<Book[]> {
+    return searchBooks(activeQuery, pageSize, cursor);
   }
 
-  await Promise.all([loadPage(), loadBorrowed()]);
+  async function loadPage(): Promise<void> {
+    results = isInteractive()
+      ? await withSpinner(`Searching "${activeQuery}"...`, () => fetchPage(offset))
+      : await fetchPage(offset);
+    hasMore = results.length === pageSize;
+  }
+
+  async function loadAll(): Promise<void> {
+    const all: Book[] = [];
+    for (let cursor = offset; cursor <= 10_000; cursor += pageSize) {
+      const page = await fetchPage(cursor);
+      all.push(...page);
+      if (page.length < pageSize) break;
+    }
+    results = all;
+    hasMore = false;
+  }
+
+  const allMode = Boolean(options.all) && (isJson() || !isInteractive());
+  if (options.all && !allMode) log.debug('--all is ignored in interactive mode');
+  await Promise.all([allMode ? loadAll() : loadPage(), loadBorrowed()]);
   log.debug(`"${activeQuery}": ${results.length} results`);
   if (!results.length) {
     logger.warn('No books found.');
@@ -82,8 +117,11 @@ async function searchCommand(query?: string): Promise<SearchResult | undefined> 
   }
 
   while (true) {
-    const pageLabel = `Results (page ${offset / PAGE + 1})`;
-    const options: { value: SelectValue; label: string }[] = [
+    const pageLabel = `Results (page ${Math.floor(offset / pageSize) + 1}) — ${results.length}${hasMore ? '+' : ''} books`;
+    const options: { value: SelectValue; label: string }[] = [];
+    if (hasMore) options.push({ value: '__next' as SelectValue, label: 'Next Page →' });
+    if (offset > 0) options.push({ value: '__prev' as SelectValue, label: '← Previous' });
+    options.push(
       ...results.map((book) => {
         const borrowed = borrowedIds.has(book.id) ? ' [borrowed]' : '';
         return {
@@ -91,24 +129,22 @@ async function searchCommand(query?: string): Promise<SearchResult | undefined> 
           label: `${book.book_title} — ${book.author_name || 'Unknown author'}${borrowed}`,
         };
       }),
-    ];
-    if (hasMore) options.push({ value: '__next' as SelectValue, label: 'Next Page →' });
-    if (offset > 0) options.push({ value: '__prev' as SelectValue, label: '← Previous' });
+    );
     options.push({ value: null as SelectValue, label: 'Back' });
 
     const picked: SelectValue = await promptSelect(pageLabel, options);
     if (!picked || picked === '__next' || picked === '__prev') {
       if (picked === '__next' && hasMore) {
-        offset += PAGE;
+        offset += pageSize;
         await loadPage();
         if (!results.length) {
           // Last page drifted — restore the page we were on instead of ending the command.
-          offset -= PAGE;
+          offset -= pageSize;
           await loadPage();
         }
       }
       if (picked === '__prev' && offset > 0) {
-        offset -= PAGE;
+        offset = Math.max(0, offset - pageSize);
         await loadPage();
       }
       if (!picked) break;
@@ -137,8 +173,12 @@ async function searchCommand(query?: string): Promise<SearchResult | undefined> 
 export function register(cli: CAC): void {
   cli
     .command('search [query]', 'Search the catalog and choose an action')
+    .option('--limit <n>', 'Results per page / max results', { default: String(PAGE) })
+    .option('--offset <n>', 'Starting result offset', { default: '0' })
+    .option('--all', 'Fetch all pages (non-interactive or --json)')
     .example('ipusnas search "prabowo"')
-    .action(async (query?: string) => {
-      await runCommand('Search', true, () => searchCommand(query));
+    .example('ipusnas search "prabowo" --all --json')
+    .action(async (query: string | undefined, options: SearchOptions = {}) => {
+      await runCommand('Search', true, () => searchCommand(query, options));
     });
 }

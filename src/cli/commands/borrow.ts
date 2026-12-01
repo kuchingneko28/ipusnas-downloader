@@ -1,5 +1,5 @@
 import type { CAC } from 'cac';
-import { borrowBook, listShelf } from '../../api/client';
+import { borrowBook, listAllShelf } from '../../api/client';
 import { extractBookId } from '../../utils/book-id';
 import { logger, promptText, withSpinner } from '../../ui';
 import { runCommand } from './run';
@@ -14,7 +14,7 @@ export async function borrowCommand(bookId?: string, title?: string): Promise<Bo
   const id = bookId || extractBookId(await promptText('Book ID or URL'));
   let resolvedTitle = title || id;
 
-  const shelf = await withSpinner('Checking shelf...', () => listShelf());
+  const shelf = await withSpinner('Checking shelf...', () => listAllShelf());
   const existing = shelf.find((entry) => entry.book_id === id || entry.id === id);
   if (existing) {
     resolvedTitle = title || existing.book_title || resolvedTitle;

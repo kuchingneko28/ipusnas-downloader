@@ -40,6 +40,7 @@ let secureKeyCalls = 0;
 
 mock.module('../api/client', () => ({
   listShelf: async () => shelfHandler(),
+  listAllShelf: async () => shelfHandler(),
   getSecureBorrowKey: async () => {
     secureKeyCalls += 1;
     return secureKeyHandler();

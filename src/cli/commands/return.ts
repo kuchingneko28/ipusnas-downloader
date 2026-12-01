@@ -1,5 +1,5 @@
 import type { CAC } from 'cac';
-import { returnBook, listShelf } from '../../api/client';
+import { returnBook, listAllShelf } from '../../api/client';
 import { tryExtractBookId } from '../../utils/book-id';
 import { logger, promptText, withSpinner } from '../../ui';
 import { runCommand } from './run';
@@ -18,7 +18,7 @@ export async function returnCommand(borrowId?: string, title?: string): Promise<
   const bookOrBorrowId = tryExtractBookId(target);
   const normalizedTitle = target.toLowerCase();
 
-  const shelf = await withSpinner('Checking shelf...', () => listShelf());
+  const shelf = await withSpinner('Checking shelf...', () => listAllShelf());
   const shelfEntry = shelf.find(
     (entry) =>
       (bookOrBorrowId !== null && (entry.id === bookOrBorrowId || entry.book_id === bookOrBorrowId)) ||

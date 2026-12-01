@@ -7,6 +7,7 @@ import { getSession, saveSession } from '../core/config';
 import { attestDevice, loginUser, HEADERS } from './auth';
 import { BASE_URL } from './constants';
 import { extractApiError, extractApiErrorText } from './errors';
+import { httpFetch } from './http';
 import { logger } from '../ui';
 import type { AccessData, Book, BookDetail, Epustaka, LoginData, Profile, ShelfItem } from './types';
 
@@ -38,7 +39,7 @@ async function refreshUserToken(): Promise<string> {
   if (!refreshToken) throw new Error('No user refresh token available.');
 
   log.debug('POST /api/auth/refresh-token');
-  const response = await fetch(EP.REFRESH_TOKEN, {
+  const response = await httpFetch(EP.REFRESH_TOKEN, {
     method: 'POST',
     headers: HEADERS,
     body: JSON.stringify({ refresh_token: refreshToken }),
@@ -90,12 +91,20 @@ async function getUserToken(): Promise<string> {
 async function apiGet<T>(url: string): Promise<T> {
   let token = await getUserToken();
   log.debug(`GET ${url}`);
-  let response = await fetch(url, { headers: { ...HEADERS, Authorization: `Bearer ${token}` } });
+  let response = await httpFetch(
+    url,
+    { headers: { ...HEADERS, Authorization: `Bearer ${token}` } },
+    { retries: 1 },
+  );
 
   if (response.status === 401) {
     log.debug('Token expired. Re-logging in...');
     token = await reLogin();
-    response = await fetch(url, { headers: { ...HEADERS, Authorization: `Bearer ${token}` } });
+    response = await httpFetch(
+      url,
+      { headers: { ...HEADERS, Authorization: `Bearer ${token}` } },
+      { retries: 1 },
+    );
   }
 
   if (!response.ok) {
@@ -143,7 +152,7 @@ async function trustPost<T>(path: string, body: Record<string, unknown>, deviceT
     keys: { privatePem: string; publicJwk: JwkPublicKey } = { privatePem, publicJwk },
   ): Promise<Response> {
     const signed = popHeaders(keys.privatePem, keys.publicJwk, 'POST', path, bodyBytes);
-    return fetch(url, {
+    return httpFetch(url, {
       method: 'POST',
       headers: buildTrustHeaders(device, user, signed),
       body: bodyString,
@@ -215,8 +224,20 @@ export async function getProfile(): Promise<Profile> {
   return apiGet<Profile>(EP.PROFILE);
 }
 
-export async function listShelf(): Promise<ShelfItem[]> {
-  return apiGet<ShelfItem[]>(`${EP.SHELF}?limit=50`);
+export async function listShelf(limit = 50, offset = 0): Promise<ShelfItem[]> {
+  return apiGet<ShelfItem[]>(`${EP.SHELF}?limit=${limit}&offset=${offset}`);
+}
+
+/** Page through the whole shelf. */
+export async function listAllShelf(pageSize = 50): Promise<ShelfItem[]> {
+  const size = Math.max(1, Math.floor(pageSize));
+  const all: ShelfItem[] = [];
+  for (let offset = 0; offset <= 10_000; offset += size) {
+    const page = await listShelf(size, offset);
+    all.push(...page);
+    if (page.length < size) break;
+  }
+  return all;
 }
 
 // ─── Borrow ──────────────────────────────────────────────────────────────────
@@ -278,7 +299,7 @@ export async function getSecureBorrowKey(
 export async function returnBook(borrowBookId: string): Promise<void> {
   const body = JSON.stringify({ borrow_book_id: borrowBookId });
   const send = (token: string) =>
-    fetch(EP.RETURN, {
+    httpFetch(EP.RETURN, {
       method: 'PUT',
       headers: { ...HEADERS, Authorization: `Bearer ${token}` },
       body,

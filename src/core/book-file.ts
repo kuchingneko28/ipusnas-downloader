@@ -10,6 +10,7 @@ import path from 'node:path';
 import { formatBytes, formatRate, logger, spinner } from '../ui';
 import { getDownloadsDir, sanitizeFilename, useFolderLayout, useMetadataSidecar } from '../utils/paths';
 import { decryptPdf } from '../utils/qpdf';
+import { httpFetch } from '../api/http';
 
 const log = logger.scope('download');
 
@@ -166,7 +167,7 @@ async function downloadToFile(
   destination: string,
   onProgress: (detail: string) => void,
 ): Promise<number> {
-  const response = await fetch(urlFile);
+  const response = await httpFetch(urlFile, {}, { timeoutMs: 10 * 60_000 });
   if (!response.ok) throw new Error(response.statusText);
   if (!response.body) throw new Error('Download response has no body');
 

@@ -10,6 +10,7 @@ import { getSession, saveSession, type SessionData } from '../core/config';
 import { maskEmail } from '../utils/format';
 import { logger } from '../ui';
 import { BASE_URL } from './constants';
+import { httpFetch } from './http';
 import type { LoginData, LoginResponse } from './types';
 
 export { isJwtExpired, jwtExpiresAt } from '../core/attestation';
@@ -65,7 +66,7 @@ export async function loginUser(email?: string, password?: string): Promise<Logi
     throw new Error('Email and Password required (env: IPUSNAS_EMAIL, IPUSNAS_PASSWORD)');
 
   log.debug(`POST ${LOGIN_URL}`);
-  const response = await fetch(LOGIN_URL, {
+  const response = await httpFetch(LOGIN_URL, {
     method: 'POST',
     headers: HEADERS,
     body: JSON.stringify({ email: resolvedEmail, password: resolvedPassword }),

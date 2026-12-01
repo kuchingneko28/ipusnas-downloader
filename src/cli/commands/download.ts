@@ -1,6 +1,6 @@
 import type { CAC } from 'cac';
 import { attestDevice } from '../../api/auth';
-import { getSecureBorrowKey, listShelf } from '../../api/client';
+import { getSecureBorrowKey, listAllShelf } from '../../api/client';
 import {
   downloadAndDecryptBook,
   downloadDirectBook,
@@ -29,7 +29,7 @@ export async function downloadCommand(bookId?: string, title?: string): Promise<
 
   // Failures here propagate to runCommand, which logs once and exits with
   // 'Failed.' — nothing is swallowed so a failed download never prints 'Done.'.
-  const shelf = await withSpinner('Checking shelf...', () => listShelf());
+  const shelf = await withSpinner('Checking shelf...', () => listAllShelf());
   const shelfBook = shelf.find((entry) => entry.book_id === id || entry.id === id);
   if (!shelfBook) {
     logger.info('Book not borrowed yet — use Borrow first.');

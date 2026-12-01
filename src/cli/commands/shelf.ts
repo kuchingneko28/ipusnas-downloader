@@ -1,6 +1,6 @@
 import type { CAC } from 'cac';
 import type { ShelfItem } from '../../api/types';
-import { listShelf } from '../../api/client';
+import { listAllShelf } from '../../api/client';
 import { isInteractive, isJson, logger, printShelfList, promptSelect, withSpinner } from '../../ui';
 import { runCommand } from './run';
 import { downloadCommand } from './download';
@@ -15,8 +15,8 @@ export interface ShelfResult {
 
 async function shelfCommand(): Promise<ShelfResult | undefined> {
   const books = isInteractive()
-    ? await withSpinner('Loading shelf...', () => listShelf())
-    : await listShelf();
+    ? await withSpinner('Loading shelf...', () => listAllShelf())
+    : await listAllShelf();
   log.debug(`${books.length} books`);
   if (!books.length) {
     logger.warn('Shelf is empty.');

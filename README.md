@@ -106,6 +106,10 @@ to force them; `--json` output is always uncolored.
 Results go to stdout; logs go to stderr. `--verbose` adds scoped debug lines,
 while `--quiet` keeps only warnings and errors.
 
+API requests time out after 30 seconds. GET requests retry once on network
+errors or transient 5xx/429 responses; borrow, return, login, and refresh are
+never retried automatically.
+
 | Command | Description |
 | --- | --- |
 | `login [--email] [--password]` | Login to iPusnas |
@@ -173,6 +177,13 @@ Without a TTY (or with `--non-interactive`) the command prints the result list a
 
 ```bash
 ./bin/ipusnas search "prabowo" --json
+```
+
+Pagination options:
+
+```bash
+./bin/ipusnas search "politik" --limit 50 --offset 50
+./bin/ipusnas search "politik" --all --json
 ```
 
 ### 4. Direct Download

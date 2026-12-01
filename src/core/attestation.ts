@@ -7,6 +7,7 @@ import { popHeaders } from './crypto';
 import { saveSession, type SessionData } from './config';
 import { BASE_URL } from '../api/constants';
 import { extractApiErrorText } from '../api/errors';
+import { httpFetch } from '../api/http';
 import { logger } from '../ui';
 
 export const REFRESH_PATH = '/trust/api/token/refresh';
@@ -45,7 +46,7 @@ export async function refreshAttestation(session: SessionData): Promise<string> 
   );
 
   log.debug(`POST ${REFRESH_URL}`);
-  const response = await fetch(REFRESH_URL, {
+  const response = await httpFetch(REFRESH_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

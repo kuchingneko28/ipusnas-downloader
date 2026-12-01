@@ -26,7 +26,8 @@ mock.module('../core/config', () => ({
   },
 }));
 
-const { searchBooks, listShelf, getSecureBorrowKey, borrowBook, returnBook } = await import('../api/client');
+const { searchBooks, listShelf, listAllShelf, getSecureBorrowKey, borrowBook, returnBook } =
+  await import('../api/client');
 
 type Route = (url: string) => Response | Promise<Response>;
 
@@ -87,6 +88,31 @@ describe('API client', () => {
     const shelf = await listShelf();
     expect(shelf).toEqual([]);
     expect(requests[0].url).toContain('book-borrow-shelf');
+  });
+
+  it('pages through the whole shelf', async () => {
+    session = { deviceId: 'd1', userToken: 'tok1' };
+    let calls = 0;
+    route = (url) => {
+      if (!url.includes('book-borrow-shelf')) return json({}, 500);
+      calls += 1;
+      const offset = Number(new URL(url).searchParams.get('offset'));
+      const data =
+        offset === 0
+          ? [
+              { id: 'b1', book_id: 'b1', book_title: 'One' },
+              { id: 'b2', book_id: 'b2', book_title: 'Two' },
+            ]
+          : offset === 2
+            ? [{ id: 'b3', book_id: 'b3', book_title: 'Three' }]
+            : [];
+      return json({ data });
+    };
+
+    const shelf = await listAllShelf(2);
+
+    expect(shelf.map((item) => item.book_title)).toEqual(['One', 'Two', 'Three']);
+    expect(calls).toBe(2);
   });
 
   it('refreshes the user token on 401 and retries once', async () => {
