@@ -1,35 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { LoginData } from '../api/types';
-import type { JwkPublicKey } from './crypto';
 import { logger } from '../ui';
 import { maskEmail } from '../utils/format';
+import {
+  mergeConfig,
+  writePrivateFile,
+  type ConfigFile,
+  type SessionData,
+} from './config-file';
 
-export interface SessionData {
-  deviceId: string;
-  userToken?: string;
-  email?: string;
-  password?: string;
-  user?: LoginData;
-  privatePem?: string;
-  publicJwk?: JwkPublicKey;
-  attestationToken?: string;
-  attestationRefreshToken?: string;
-}
-
-interface ConfigFile {
-  device_id?: string;
-  user_token?: string;
-  email?: string;
-  password?: string;
-  device_private_key?: string;
-  device_public_key?: string;
-  attestation_token?: string;
-  attestation_refresh_token?: string;
-  user?: LoginData;
-}
+export type { ConfigFile, SessionData } from './config-file';
 
 let cache: SessionData | null = null;
+let legacyPasswordWarned = false;
 // Config lives next to the working directory by default, but a compiled binary
 // (bin/ipusnas) can be run from anywhere — an env override keeps the session
 // in a stable, predictable place when desired.
@@ -40,12 +23,27 @@ export function getConfigPath(): string {
   return configPath;
 }
 
+function backupCorruptConfig(): void {
+  const backupPath = `${configPath}.corrupt-${Date.now()}`;
+  try {
+    fs.renameSync(configPath, backupPath);
+    logger.warn(`Config file was not valid JSON. Moved it to ${backupPath}.`);
+  } catch (error) {
+    logger.warn(`Config file was not valid JSON and could not be backed up: ${(error as Error).message}`);
+  }
+}
+
+function readConfigFile(): ConfigFile {
+  if (!fs.existsSync(configPath)) return {};
+  return JSON.parse(fs.readFileSync(configPath, 'utf-8')) as ConfigFile;
+}
+
 function loadSession(): SessionData | null {
   try {
     if (fs.existsSync(configPath)) {
       log.debug(`loading from ${configPath}`);
-      const configData = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as ConfigFile;
-      let publicJwk: JwkPublicKey | undefined;
+      const configData = readConfigFile();
+      let publicJwk: SessionData['publicJwk'];
       if (configData.device_public_key) {
         try {
           publicJwk = JSON.parse(configData.device_public_key);
@@ -66,6 +64,12 @@ function loadSession(): SessionData | null {
         attestationRefreshToken: configData.attestation_refresh_token || '',
         user: configData.user || undefined,
       };
+      if (configData.password && !legacyPasswordWarned) {
+        legacyPasswordWarned = true;
+        logger.warn(
+          'config.json contains a plaintext password. It will be removed on the next save; use IPUSNAS_PASSWORD for auto-login.',
+        );
+      }
       log.debug(`loaded device=${configData.device_id} email=${maskEmail(configData.email)}`);
       return cache;
     }
@@ -76,44 +80,27 @@ function loadSession(): SessionData | null {
   return null;
 }
 
-export function saveSession(updatedSession: SessionData) {
-  cache = updatedSession;
-
+export function saveSession(updatedSession: SessionData): void {
   let existing: ConfigFile = {};
   try {
-    if (fs.existsSync(configPath)) {
-      existing = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-    }
+    existing = readConfigFile();
   } catch {
-    logger.warn(
-      `Could not read existing config at ${configPath} — it will be rewritten from the in-memory session, dropping any unread fields.`,
-    );
+    backupCorruptConfig();
   }
   log.debug(`saving to ${configPath}`);
 
-  const merged: ConfigFile = {
-    ...existing,
-    device_id: updatedSession.deviceId,
-    user_token: updatedSession.userToken,
-    email: updatedSession.email,
-    password: updatedSession.password,
-    device_private_key: updatedSession.privatePem,
-    device_public_key: updatedSession.publicJwk
-      ? JSON.stringify(updatedSession.publicJwk)
-      : existing.device_public_key,
-    attestation_token: updatedSession.attestationToken,
-    attestation_refresh_token: updatedSession.attestationRefreshToken,
-    user: updatedSession.user,
-  };
+  const merged = mergeConfig(existing, updatedSession);
 
   try {
-    fs.writeFileSync(configPath, JSON.stringify(merged, null, 2), 'utf-8');
+    writePrivateFile(configPath, JSON.stringify(merged, null, 2));
   } catch (err: unknown) {
     // Persisting the session is the point of this call — a failed write must
     // surface or callers will report "Logged in!" / "Done." while the session
     // was never stored and the next run starts logged out.
     throw new Error(`Failed to save session to ${configPath}: ${(err as Error).message}`);
   }
+
+  cache = updatedSession;
 }
 
 export function getSession(): SessionData | null {

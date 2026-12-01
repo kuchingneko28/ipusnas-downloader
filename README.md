@@ -113,6 +113,8 @@ export IPUSNAS_EMAIL="your@email.com"
 export IPUSNAS_PASSWORD="yourpassword"
 ```
 
+Passwords are **not stored** in `config.json`. The session file is written atomically with `0600` permissions; legacy plaintext passwords are removed on the next save.
+
 ### 2. Register (one-time, per device)
 
 On the **Play-signed 2.1.6 app** (repacking breaks Play Integrity), registration
