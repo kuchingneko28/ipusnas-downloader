@@ -50,7 +50,13 @@ A CLI tool to search, borrow, download, and decrypt books from the iPusnas (Nati
 4. Optional developer check:
 
    ```bash
-   bun run check   # tsc --noEmit + bun test
+   bun run check   # tsc --noEmit + hermetic tests
+   ```
+
+   The real-API integration test is opt-in:
+
+   ```bash
+   IPUSNAS_INTEGRATION=1 bun test src/tests/integration.test.ts
    ```
 
 ## Frida setup (registration)
@@ -71,7 +77,11 @@ adb shell "su -c 'nohup /data/local/tmp/frida-server -D >/data/local/tmp/frida.l
 
 The CLI spawns the app, swaps the app's PoP key for a CLI-generated key, and
 lets the app perform Play Integrity normally. The resulting token is bound to
-the CLI key.
+the CLI key. Frida is only used by `register`; every other command uses the
+saved session.
+
+See [frida/README.md](frida/README.md) for the full flow, runtime parameters,
+and troubleshooting.
 
 ## Usage
 
@@ -103,7 +113,7 @@ while `--quiet` keeps only warnings and errors.
 | `shelf` | List borrowed books — select to download or return |
 | `borrow <id or URL>` | Borrow a book by ID or URL |
 | `download <id or URL>` | Download and decrypt a borrowed book |
-| `return <id or URL>` | Return a borrowed book |
+| `return <id or URL>` | Return a borrowed book by ID, URL, or title |
 | `doctor` | Check session, attestation, and qpdf health |
 
 ### 1. Login
@@ -201,6 +211,7 @@ Use `--folder` for one directory per book and `--metadata` for a sidecar:
 ```bash
 ./bin/ipusnas shelf
 ./bin/ipusnas return <book-id-or-url>
+./bin/ipusnas return "Show and Tell"
 ```
 
 ### 6. Doctor

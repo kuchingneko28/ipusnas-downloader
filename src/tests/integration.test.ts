@@ -5,11 +5,12 @@ import { getSession } from '../core/config';
 
 const email = process.env.IPUSNAS_EMAIL;
 const password = process.env.IPUSNAS_PASSWORD;
-const hasCreds = email && password;
+const enabled = process.env.IPUSNAS_INTEGRATION === '1';
+const hasCreds = enabled && email && password;
 
 describe('Real API Integration', () => {
   if (!hasCreds) {
-    it.skip('no .env credentials', () => {});
+    it.skip('set IPUSNAS_INTEGRATION=1 (plus credentials) to run', () => {});
     return;
   }
 

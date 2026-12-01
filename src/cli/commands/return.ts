@@ -1,6 +1,6 @@
 import type { CAC } from 'cac';
 import { returnBook, listShelf } from '../../api/client';
-import { extractBookId } from '../../utils/book-id';
+import { tryExtractBookId } from '../../utils/book-id';
 import { logger, promptText, withSpinner } from '../../ui';
 import { runCommand } from './run';
 
@@ -12,28 +12,36 @@ export interface ReturnResult {
 }
 
 export async function returnCommand(borrowId?: string, title?: string): Promise<ReturnResult> {
-  const target = borrowId || (await promptText('Borrow ID, Book ID, or Title'));
+  const rawTarget = borrowId || (await promptText('Borrow ID, Book ID, or Title'));
+  const target = rawTarget.trim();
   const resolvedTitle = title || target;
+  const bookOrBorrowId = tryExtractBookId(target);
+  const normalizedTitle = target.toLowerCase();
 
   const shelf = await withSpinner('Checking shelf...', () => listShelf());
   const shelfEntry = shelf.find(
-    (entry) => entry.id === target || entry.book_id === target || entry.book_title === target,
+    (entry) =>
+      (bookOrBorrowId !== null &&
+        (entry.id === bookOrBorrowId || entry.book_id === bookOrBorrowId)) ||
+      (entry.book_title || '').trim().toLowerCase() === normalizedTitle,
   );
   if (!shelfEntry) {
     logger.info('Not borrowed.');
     return { target, title: resolvedTitle, status: 'not-borrowed' };
   }
 
-  await withSpinner(`Returning ${resolvedTitle}...`, () => returnBook(shelfEntry.id));
-  logger.success(`Returned: ${resolvedTitle}`);
-  return { target, title: resolvedTitle, borrowId: shelfEntry.id, status: 'returned' };
+  const displayTitle = title || shelfEntry.book_title || target;
+  await withSpinner(`Returning ${displayTitle}...`, () => returnBook(shelfEntry.id));
+  logger.success(`Returned: ${displayTitle}`);
+  return { target, title: displayTitle, borrowId: shelfEntry.id, status: 'returned' };
 }
 
 export function register(cli: CAC): void {
   cli
-    .command('return [input]', 'Return a borrowed book by ID or URL')
+    .command('return [input]', 'Return a borrowed book by ID, URL, or title')
     .example('ipusnas return <book-id>')
+    .example('ipusnas return "Show and Tell"')
     .action(async (input?: string) => {
-      await runCommand('Return', true, () => returnCommand(input ? extractBookId(input) : undefined));
+      await runCommand('Return', true, () => returnCommand(input));
     });
 }

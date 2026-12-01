@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { cac } from 'cac';
 import { registerCommands } from './cli/commands';
-import { configureTerminal, logger, setQuiet, setVerbose } from './ui';
+import { configureTerminal, isJson, logger, printJson, setQuiet, setVerbose } from './ui';
 import packageJson from '../package.json';
 
 const cli = cac('ipusnas');
@@ -57,8 +57,11 @@ try {
   if (!cli.matchedCommand && !parsed.options.help && !parsed.options.version) {
     const command = parsed.args[0];
     if (command) {
-      logger.error(`Unknown command: ${command}`);
-      logger.hint('Run `ipusnas --help` to see available commands.');
+      const message = `Unknown command: ${command}`;
+      const hint = 'Run `ipusnas --help` to see available commands.';
+      if (isJson()) printJson({ error: { message, hint } });
+      logger.error(message);
+      logger.hint(hint);
       process.exitCode = 1;
     } else {
       cli.outputHelp();
@@ -66,6 +69,8 @@ try {
   }
 } catch (err: unknown) {
   // cac throws synchronously for bad usage (unknown option, missing arg).
-  logger.error(err instanceof Error ? err.message : String(err));
+  const message = err instanceof Error ? err.message : String(err);
+  if (isJson()) printJson({ error: { message, hint: null } });
+  logger.error(message);
   process.exitCode = 1;
 }

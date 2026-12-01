@@ -1,9 +1,24 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { sanitizeFilename } from '../utils/paths';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { expandHome, getDownloadsDir, sanitizeFilename } from '../utils/paths';
+
+const tempDirs: string[] = [];
+
+function tempDir(): string {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ipusnas-paths-'));
+  tempDirs.push(directory);
+  return directory;
+}
 
 afterEach(() => {
   delete process.env.IPUSNAS_FOLDER;
   delete process.env.IPUSNAS_METADATA;
+  delete process.env.IPUSNAS_OUTPUT_DIR;
+  for (const directory of tempDirs.splice(0)) {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 describe('sanitizeFilename', () => {
@@ -39,5 +54,21 @@ describe('sanitizeFilename', () => {
   it('returns an empty string when nothing usable remains', () => {
     expect(sanitizeFilename('...')).toBe('');
     expect(sanitizeFilename('   ')).toBe('');
+  });
+});
+
+describe('output paths', () => {
+  it('expands a leading home directory', () => {
+    expect(expandHome('~/Books')).toBe(path.join(os.homedir(), 'Books'));
+    expect(expandHome('/absolute/path')).toBe('/absolute/path');
+  });
+
+  it('rejects an output path that is a file', () => {
+    const directory = tempDir();
+    const file = path.join(directory, 'not-a-directory');
+    fs.writeFileSync(file, 'x');
+    process.env.IPUSNAS_OUTPUT_DIR = file;
+
+    expect(() => getDownloadsDir()).toThrow(/Output path is not a directory/);
   });
 });

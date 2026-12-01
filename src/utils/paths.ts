@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const INVALID_CHARS = /[<>:"/\\|?*\u0000-\u001F]/g;
@@ -29,8 +30,21 @@ export function sanitizeFilename(name: string): string {
   return capped.replace(/[. ]+$/g, '');
 }
 
+/** Expand a leading `~` in user-provided paths. */
+export function expandHome(input: string): string {
+  if (input === '~') return os.homedir();
+  if (input.startsWith('~/') || input.startsWith('~\\')) {
+    return path.join(os.homedir(), input.slice(2));
+  }
+  return input;
+}
+
 export function getDownloadsDir(): string {
-  const directory = path.resolve(process.env.IPUSNAS_OUTPUT_DIR || path.join(process.cwd(), 'downloads'));
+  const configured = process.env.IPUSNAS_OUTPUT_DIR || path.join(process.cwd(), 'downloads');
+  const directory = path.resolve(expandHome(configured));
+  if (fs.existsSync(directory) && !fs.statSync(directory).isDirectory()) {
+    throw new Error(`Output path is not a directory: ${directory}`);
+  }
   if (!fs.existsSync(directory)) {
     fs.mkdirSync(directory, { recursive: true });
   }

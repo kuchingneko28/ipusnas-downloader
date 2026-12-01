@@ -9,8 +9,9 @@ export interface LoginResult {
 }
 
 export async function loginCommand(email?: string, password?: string): Promise<LoginResult> {
-  const resolvedEmail = email || (await promptText('Email'));
-  const resolvedPassword = password || (await promptPassword('Password'));
+  const resolvedEmail = email || process.env.IPUSNAS_EMAIL || (await promptText('Email'));
+  const resolvedPassword =
+    password || process.env.IPUSNAS_PASSWORD || (await promptPassword('Password'));
   const user = await withSpinner('Logging in...', () => loginUser(resolvedEmail, resolvedPassword), 'Logged in');
   return {
     email: resolvedEmail,
