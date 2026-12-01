@@ -3,6 +3,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { logger } from '../cli/ui';
 
+const log = logger.scope('qpdf');
+
 export function findQpdf(): string {
   if (process.env.QPDF_PATH && fs.existsSync(process.env.QPDF_PATH)) return process.env.QPDF_PATH;
 
@@ -32,7 +34,7 @@ export async function decryptPdf(inputPath: string, outputPath: string, password
   // qpdf accepts the password only as a CLI argument, so it is visible in the
   // process list while running — keep it out of logs for that reason.
   const args = ['--password=' + password, '--decrypt', inputPath, outputPath];
-  logger.debug(`[QPDF] CMD: ${cmd} --decrypt ${inputPath} ${outputPath}`);
+  log.debug(`CMD: ${cmd} --decrypt ${inputPath} ${outputPath}`);
 
   try {
     const processContext = Bun.spawn([cmd, ...args], { stderr: 'pipe', stdout: 'ignore' });

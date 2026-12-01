@@ -8,6 +8,7 @@ import { downloadCommand } from './download';
 import { returnCommand } from './return';
 
 const PAGE = 25;
+const log = logger.scope('search');
 
 type SelectValue = Book | '__next' | '__prev' | null;
 type ActionValue = 'borrow' | 'download' | 'return' | 'back' | null;
@@ -28,7 +29,7 @@ async function searchCommand(query?: string): Promise<void> {
   }
 
   await loadPage();
-  logger.debug(`[SEARCH] "${activeQuery}": ${results.length} results`);
+  log.debug(`"${activeQuery}": ${results.length} results`);
   if (!results.length) {
     logger.warn('No books found.');
     return;

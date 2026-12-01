@@ -1,6 +1,6 @@
 import { loginUser } from '../../api/auth';
 import { getSession } from '../../core/config';
-import { intro, logger, outro, withSpinner } from '../ui';
+import { describeError, intro, isCancelled, isVerbose, logger, outro, withSpinner } from '../ui';
 
 /**
  * Standard command envelope: title banner, optional login gate, then the
@@ -8,13 +8,26 @@ import { intro, logger, outro, withSpinner } from '../ui';
  * every command exits with a friendly message instead of an unhandled
  * rejection (cac never awaits the action promise).
  */
-export async function runCommand(name: string, needsLogin: boolean, handler: () => Promise<void>): Promise<void> {
+export async function runCommand(
+  name: string,
+  needsLogin: boolean,
+  handler: () => Promise<void>,
+): Promise<void> {
   intro(name);
   try {
     if (needsLogin) await ensureLogin();
     await handler();
   } catch (err: unknown) {
-    logger.error((err as Error).message);
+    if (isCancelled(err)) {
+      outro('Cancelled.');
+      process.exitCode = 130;
+      return;
+    }
+
+    const details = describeError(err);
+    logger.error(details.message);
+    if (details.hint) logger.info(details.hint);
+    if (isVerbose() && details.stack) logger.debug(details.stack);
     outro('Failed.');
     process.exitCode = 1;
     return;

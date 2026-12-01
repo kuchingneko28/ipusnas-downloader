@@ -5,6 +5,8 @@ import { findQpdf, isQpdfAvailable } from '../../utils/qpdf';
 import { logger } from '../ui';
 import { runCommand } from './run';
 
+const log = logger.scope('doctor');
+
 async function doctorCommand(): Promise<void> {
   const session = getSession();
   const hasKey = !!session?.privatePem && !!session?.publicJwk;
@@ -25,8 +27,8 @@ async function doctorCommand(): Promise<void> {
   logger.kv('QPDF', qpdfOk ? `OK (${qpdfPath})` : `Missing (${qpdfPath})`);
 
   if (session) {
-    logger.debug(`attestation refresh: ${session.attestationRefreshToken ? 'present' : 'none'}`);
-    logger.debug(`client key: ${session.privatePem ? 'present' : 'none'}`);
+    log.debug(`attestation refresh: ${session.attestationRefreshToken ? 'present' : 'none'}`);
+    log.debug(`client key: ${session.privatePem ? 'present' : 'none'}`);
   }
 }
 

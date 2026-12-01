@@ -25,6 +25,8 @@ export const HEADERS = {
   Accept: 'application/vnd.api+json',
 };
 
+const log = logger.scope('auth');
+
 // ─── Device Attestation ──────────────────────────────────────────────────────
 
 /**
@@ -35,16 +37,16 @@ export async function attestDevice(force = false): Promise<string> {
   const session = getSession();
 
   if (!force && session?.attestationToken && session?.privatePem && !isJwtExpired(session.attestationToken)) {
-    logger.debug('[AUTH] reusing valid attestation token');
+    log.debug('reusing valid attestation token');
     return session.attestationToken;
   }
 
   if (session?.attestationRefreshToken && session?.privatePem && session?.publicJwk) {
     try {
-      logger.debug('[AUTH] attempting attestation refresh');
+      log.debug('attempting attestation refresh');
       return await refreshAttestation(session);
     } catch (error: unknown) {
-      logger.debug(`[AUTH] refresh failed: ${(error as Error).message}`);
+      log.debug(`refresh failed: ${(error as Error).message}`);
     }
   }
 
@@ -59,7 +61,7 @@ export async function loginUser(email?: string, password?: string): Promise<Logi
   if (!resolvedEmail || !resolvedPassword)
     throw new Error('Email and Password required (env: IPUSNAS_EMAIL, IPUSNAS_PASSWORD)');
 
-  logger.debug(`[API] POST ${LOGIN_URL}`);
+  log.debug(`POST ${LOGIN_URL}`);
   const response = await fetch(LOGIN_URL, {
     method: 'POST',
     headers: HEADERS,
@@ -86,7 +88,7 @@ export async function loginUser(email?: string, password?: string): Promise<Logi
     email: resolvedEmail,
     user: loginBody.data,
   });
-  logger.debug(`[AUTH] login success email=${resolvedEmail} user_id=${loginBody.data?.id}`);
+  log.debug(`login success email=${resolvedEmail} user_id=${loginBody.data?.id}`);
 
   return loginBody.data!;
 }

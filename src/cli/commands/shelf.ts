@@ -7,10 +7,11 @@ import { downloadCommand } from './download';
 import { returnCommand } from './return';
 
 type ActionValue = 'download' | 'return' | 'back' | null;
+const log = logger.scope('shelf');
 
 async function shelfCommand(): Promise<void> {
   const books = await withSpinner('Loading shelf...', () => listShelf());
-  logger.debug(`[SHELF] ${books.length} books`);
+  log.debug(`${books.length} books`);
   if (!books.length) {
     logger.warn('Shelf is empty.');
     return;

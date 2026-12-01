@@ -103,7 +103,8 @@ async function registerCommand(options: RegisterOptions): Promise<void> {
       refreshSpinner.stop(`Registration refreshed (Device: ${getSession()?.deviceId})`);
       return;
     } catch (error: unknown) {
-      refreshSpinner.stop(`Attestation refresh failed: ${(error as Error).message}`);
+      refreshSpinner.stop();
+      logger.warn(`Attestation refresh failed: ${(error as Error).message}`);
       logger.info('Re-registering with Frida...');
     }
   }

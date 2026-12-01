@@ -8,6 +8,8 @@ import { timeoutSeconds } from '../../utils/args';
 import { forwardFridaLine, logger, withSpinner, isVerbose } from '../ui';
 import { runCommand } from './run';
 
+const log = logger.scope('capture');
+
 interface CaptureOptions {
   title?: string;
   timeout?: string;
@@ -73,7 +75,7 @@ async function captureCommand(logFile: string | undefined, options: CaptureOptio
   const title =
     options.title ||
     (catalogId ? `book-${catalogId.slice(0, 8)}` : `captured-book${fileExtension ? `-${fileExtension}` : ''}`);
-  logger.debug(`[CAPTURE] catalog_id=${catalogId || 'unknown'} extension=${fileExtension || 'unknown'}`);
+  log.debug(`catalog_id=${catalogId || 'unknown'} extension=${fileExtension || 'unknown'}`);
 
   const artifact = await downloadAndDecryptBook(urlFile, zipPassword, pdfPassword, title);
   if (!artifact.reused) logger.success(`Saved: ${artifact.path}`);

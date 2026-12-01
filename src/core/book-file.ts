@@ -10,9 +10,11 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { logger, spinner } from '../cli/ui';
+import { formatBytes, formatRate, logger, spinner } from '../cli/ui';
 import { getDownloadsDir, sanitizeFilename } from '../utils/paths';
 import { decryptPdf } from '../utils/qpdf';
+
+const log = logger.scope('download');
 
 /**
  * Resolve an archive entry path and verify it stays inside extractDir.
@@ -84,38 +86,43 @@ export async function downloadAndDecryptBook(
       const total = Number(response.headers.get('content-length') || 0);
       const writer = Bun.file(tmpFile).writer();
       const reader = response.body!.getReader();
+      const startedAt = Date.now();
       let downloaded = 0;
-      let lastShown = '';
+      let lastUpdate = 0;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         downloaded += value.length;
         writer.write(value);
-        const shown = total
-          ? `${(downloaded / 1048576).toFixed(1)} MB / ${(total / 1048576).toFixed(1)} MB`
-          : `${(downloaded / 1048576).toFixed(1)} MB`;
-        if (shown !== lastShown) {
-          lastShown = shown;
-          downloadSpinner.message(`Downloading ${title}... ${shown}`);
-        }
+
+        const now = Date.now();
+        if (now - lastUpdate < 200) continue;
+        lastUpdate = now;
+        const elapsed = Math.max((now - startedAt) / 1000, 0.001);
+        const rate = formatRate(downloaded / elapsed);
+        const percent = total ? ` (${Math.floor((downloaded / total) * 100)}%)` : '';
+        const size = total
+          ? `${formatBytes(downloaded)} / ${formatBytes(total)}`
+          : formatBytes(downloaded);
+        downloadSpinner.message(`Downloading ${title}... ${size}${percent} · ${rate}`);
       }
       await writer.end();
       const size = fs.statSync(tmpFile).size;
       if (size === 0) throw new Error('Downloaded file is empty');
-      downloadSpinner.stop(`Downloaded ${(size / 1048576).toFixed(1)} MB`);
+      downloadSpinner.stop(`Downloaded ${formatBytes(size)}`);
     } catch (err: unknown) {
-      downloadSpinner.stop('Download failed');
+      downloadSpinner.error('Download failed');
       throw new Error(`Download failed: ${(err as Error).message}`);
     }
 
     try {
       const zip = new AdmZip(tmpFile);
       const entries = zip.getEntries();
-      logger.debug(`[DOWNLOAD] archive entries: ${entries.length}`);
+      log.debug(`archive entries: ${entries.length}`);
       if (!entries.length) throw new Error('Empty archive');
 
       const hasMoco = entries.some((entry) => entry.entryName.toLowerCase().endsWith('.moco'));
-      logger.debug(`[DOWNLOAD] type=${hasMoco ? 'PDF' : 'EPUB'}`);
+      log.debug(`type=${hasMoco ? 'PDF' : 'EPUB'}`);
 
       fs.rmSync(extractDir, { recursive: true, force: true });
       // EPUB archives are passworded with the last 64 chars of the decrypted
@@ -129,10 +136,10 @@ export async function downloadAndDecryptBook(
         pdfSpinner.start('Decrypting PDF...');
         try {
           await decryptPdf(resolveEntryPath(extractDir, mocoEntry.entryName), finalPdf, pdfPassword);
-          pdfSpinner.stop(`Saved: ${finalPdf}`);
+          pdfSpinner.stop('PDF decrypted');
           return { path: finalPdf, reused: false };
         } catch (err: unknown) {
-          pdfSpinner.stop('Decryption failed');
+          pdfSpinner.error('Decryption failed');
           throw err;
         }
       }
@@ -159,11 +166,11 @@ export async function downloadAndDecryptBook(
           }
         }
         epubZip.writeZip(finalEpub);
-        logger.debug(`[DOWNLOAD] rebuilt EPUB with ${fileCount} files`);
-        epubSpinner.stop(`Saved: ${finalEpub}`);
+        log.debug(`rebuilt EPUB with ${fileCount} files`);
+        epubSpinner.stop('EPUB rebuilt');
         return { path: finalEpub, reused: false };
       } catch (err: unknown) {
-        epubSpinner.stop('Rebuild failed');
+        epubSpinner.error('Rebuild failed');
         throw err;
       }
     } catch (error: unknown) {

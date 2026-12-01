@@ -2,6 +2,7 @@ import { describe, expect, it, mock } from 'bun:test';
 import AdmZip from 'adm-zip';
 import os from 'node:os';
 import path from 'node:path';
+import { configureTerminal } from '../ui/terminal';
 
 /**
  * Hermetic command test: the download command must never swallow an error.
@@ -13,21 +14,11 @@ import path from 'node:path';
 
 // Isolate the output dir so the test never writes into the real ./downloads.
 process.env.IPUSNAS_OUTPUT_DIR = path.join(os.tmpdir(), `ipusnas-test-${process.pid}`);
+configureTerminal({ mode: 'plain', quiet: true, interactive: false });
 
 mock.module('../core/config', () => ({
   getSession: () => null,
   saveSession: () => {},
-}));
-
-mock.module('../cli/ui', () => ({
-  logger: { info: () => {}, success: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
-  intro: () => {},
-  outro: () => {},
-  spinner: () => ({ start: () => {}, stop: () => {}, message: () => {} }),
-  withSpinner: async <T,>(_label: string, task: () => Promise<T>): Promise<T> => task(),
-  promptText: async () => '',
-  promptPassword: async () => '',
-  promptSelect: async () => null,
 }));
 
 mock.module('../api/auth', () => ({

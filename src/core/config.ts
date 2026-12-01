@@ -33,11 +33,12 @@ let cache: SessionData | null = null;
 // (bin/ipusnas) can be run from anywhere — an env override keeps the session
 // in a stable, predictable place when desired.
 const configPath = path.resolve(process.env.IPUSNAS_CONFIG || path.join(process.cwd(), 'config.json'));
+const log = logger.scope('config');
 
 function loadSession(): SessionData | null {
   try {
     if (fs.existsSync(configPath)) {
-      logger.debug(`[CONFIG] loading from ${configPath}`);
+      log.debug(`loading from ${configPath}`);
       const configData = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as ConfigFile;
       let publicJwk: JwkPublicKey | undefined;
       if (configData.device_public_key) {
@@ -60,12 +61,12 @@ function loadSession(): SessionData | null {
         attestationRefreshToken: configData.attestation_refresh_token || '',
         user: configData.user || undefined,
       };
-      logger.debug(`[CONFIG] loaded device=${configData.device_id} email=${configData.email || 'none'}`);
+      log.debug(`loaded device=${configData.device_id} email=${configData.email || 'none'}`);
       return cache;
     }
-    logger.debug('[CONFIG] config file not found');
+    log.debug('config file not found');
   } catch (error) {
-    logger.debug(`[CONFIG] parse error: ${(error as Error).message}`);
+    log.debug(`parse error: ${(error as Error).message}`);
   }
   return null;
 }
@@ -83,7 +84,7 @@ export function saveSession(updatedSession: SessionData) {
       `Could not read existing config at ${configPath} — it will be rewritten from the in-memory session, dropping any unread fields.`,
     );
   }
-  logger.debug(`[CONFIG] saving to ${configPath}`);
+  log.debug(`saving to ${configPath}`);
 
   const merged: ConfigFile = {
     ...existing,

@@ -11,6 +11,7 @@ import { logger } from '../cli/ui';
 
 export const REFRESH_PATH = '/trust/api/token/refresh';
 const REFRESH_URL = `${BASE_URL}${REFRESH_PATH}`;
+const log = logger.scope('attestation');
 
 export function isJwtExpired(token: string): boolean {
   try {
@@ -38,7 +39,7 @@ export async function refreshAttestation(session: SessionData): Promise<string> 
     Buffer.from(body),
   );
 
-  logger.debug(`[API] POST ${REFRESH_URL}`);
+  log.debug(`POST ${REFRESH_URL}`);
   const response = await fetch(REFRESH_URL, {
     method: 'POST',
     headers: {

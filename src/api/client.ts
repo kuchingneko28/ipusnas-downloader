@@ -28,6 +28,8 @@ const EP = {
   REFRESH_TOKEN: `${BASE_URL}/api/auth/refresh-token`,
 } as const;
 
+const log = logger.scope('api');
+
 // ─── Fetch Helpers ───────────────────────────────────────────────────────────
 
 async function refreshUserToken(): Promise<string> {
@@ -35,7 +37,7 @@ async function refreshUserToken(): Promise<string> {
   const refreshToken = session?.user?.refresh_token;
   if (!refreshToken) throw new Error('No user refresh token available.');
 
-  logger.debug('[API] POST /api/auth/refresh-token');
+  log.debug('POST /api/auth/refresh-token');
   const response = await fetch(EP.REFRESH_TOKEN, {
     method: 'POST',
     headers: HEADERS,
@@ -75,11 +77,11 @@ async function getUserToken(): Promise<string> {
 
 async function apiGet<T>(url: string): Promise<T> {
   let token = await getUserToken();
-  logger.debug(`[API] GET ${url}`);
+  log.debug(`GET ${url}`);
   let response = await fetch(url, { headers: { ...HEADERS, Authorization: `Bearer ${token}` } });
 
   if (response.status === 401) {
-    logger.debug('[API] Token expired. Re-logging in...');
+    log.debug('Token expired. Re-logging in...');
     token = await reLogin();
     response = await fetch(url, { headers: { ...HEADERS, Authorization: `Bearer ${token}` } });
   }
@@ -132,7 +134,7 @@ async function trustPost<T>(path: string, body: Record<string, unknown>, deviceT
     });
   }
 
-  logger.debug(`[API] POST ${url}`);
+  log.debug(`POST ${url}`);
   let response: Response;
   try {
     response = await post(deviceToken, userToken);
@@ -144,7 +146,7 @@ async function trustPost<T>(path: string, body: Record<string, unknown>, deviceT
     // The trust endpoints return 401 for either an expired user token or an
     // expired/revoked device token. Refresh the user token first, then the
     // device token, and retry once after each.
-    logger.debug('[API] 401 on trust endpoint. Refreshing user token...');
+    log.debug('401 on trust endpoint. Refreshing user token...');
     const refreshedUser = await reLogin().catch(() => '');
     if (refreshedUser) {
       userToken = refreshedUser;
@@ -152,7 +154,7 @@ async function trustPost<T>(path: string, body: Record<string, unknown>, deviceT
     }
 
     if (response.status === 401) {
-      logger.debug('[API] still 401. Refreshing device token...');
+      log.debug('still 401. Refreshing device token...');
       const refreshedDevice = await attestDevice(true);
       const newSession = getSession();
       if (!newSession?.privatePem || !newSession.publicJwk) {

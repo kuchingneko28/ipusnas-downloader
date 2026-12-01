@@ -8,6 +8,8 @@ import { extractBookId } from '../../utils/book-id';
 import { logger, promptText, withSpinner } from '../ui';
 import { runCommand } from './run';
 
+const log = logger.scope('download');
+
 export async function downloadCommand(bookId?: string, title?: string): Promise<void> {
   const id = bookId || extractBookId(await promptText('Book ID or URL'));
   let resolvedTitle = title || id;
@@ -23,7 +25,7 @@ export async function downloadCommand(bookId?: string, title?: string): Promise<
   }
   const borrowId = shelfBook.id || id;
   if (shelfBook.book_title) resolvedTitle = shelfBook.book_title;
-  logger.debug(`[DOWNLOAD] shelf item: id=${shelfBook.id} borrow_id=${borrowId}`);
+  log.debug(`shelf item: id=${shelfBook.id} borrow_id=${borrowId}`);
   const accessData = await withSpinner(
     'Getting DRM key...',
     () => getSecureBorrowKey(id, deviceToken, borrowId),
