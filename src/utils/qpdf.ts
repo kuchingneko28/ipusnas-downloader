@@ -3,15 +3,26 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { logger } from '../ui';
+import { expandHome } from './paths';
 
 const log = logger.scope('qpdf');
 
 export function findQpdf(): string {
-  if (process.env.QPDF_PATH && fs.existsSync(process.env.QPDF_PATH)) return process.env.QPDF_PATH;
+  const configured = process.env.QPDF_PATH ? expandHome(process.env.QPDF_PATH) : '';
+  if (configured && fs.existsSync(configured)) return configured;
 
   const binaryName = os.platform() === 'win32' ? 'qpdf.exe' : 'qpdf';
-  const localBin = path.resolve(process.cwd(), 'bin', 'qpdf', 'bin', binaryName);
-  if (fs.existsSync(localBin)) return localBin;
+  const candidates = [
+    // Compiled binary: bin/ipusnas -> bin/qpdf/bin/qpdf
+    path.resolve(path.dirname(process.execPath), 'qpdf', 'bin', binaryName),
+    // Source checkout run from the repo root
+    path.resolve(process.cwd(), 'bin', 'qpdf', 'bin', binaryName),
+    // Run from inside bin/
+    path.resolve(process.cwd(), 'qpdf', 'bin', binaryName),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
 
   return binaryName;
 }
