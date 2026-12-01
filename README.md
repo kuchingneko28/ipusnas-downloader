@@ -7,10 +7,9 @@ A CLI tool to search, borrow, download, and decrypt books from the iPusnas (Nati
 
 ## Features
 
-- **Search & Borrow** — interactive catalog search with pagination; borrow, download, and return books.
+- **Search & Borrow** — interactive catalog search with pagination; borrow books.
 - **Auto-Decryption** — downloads and decrypts DRM-protected PDF (via qpdf) and EPUB from MDRM archives.
 - **PoP Registration** — registers the device PoP key via Frida on the Play-signed 2.1.6 app (no repack).
-- **Frida Capture** — can capture a DRM key from a running app and download the book as a fallback.
 - **Auto-Session** — transparent attestation refresh for 7 days; no re-login mid-session.
 - **Interactive** — clack prompts, spinners, and a unified command flow.
 - **Doctor** — health check for your session and device registration.
@@ -19,7 +18,7 @@ A CLI tool to search, borrow, download, and decrypt books from the iPusnas (Nati
 
 - **Bun** — this project uses [Bun](https://bun.sh) as runtime and package manager.
 - **QPDF** — required for PDF decryption. The setup script auto-installs it for Linux x64 and Windows x64; on other platforms install `qpdf` yourself (or point to it via `QPDF_PATH`).
-- **Android device** — for registration and capture: a rooted device with USB debugging, `frida-server`, and the Play-signed iPusnas 2.1.6 app.
+- **Android device** — for registration: a rooted device with USB debugging, `frida-server`, and the Play-signed iPusnas 2.1.6 app.
 
 ## Installation
 
@@ -76,13 +75,12 @@ the CLI key.
 
 ## Usage
 
-Run commands with `bun run start <command>` or the built binary `./bin/ipusnas <command>`. Add `--verbose` for debug output (including forwarded Frida logs).
+Run commands with `bun run start <command>` or the built binary `./bin/ipusnas <command>`. Add `--verbose` for debug output (including forwarded Frida logs), or `--quiet` to suppress non-error output.
 
 | Command | Description |
 | --- | --- |
 | `login [--email] [--password]` | Login to iPusnas |
 | `register [--force] [--timeout <s>]` | Register a PoP device key via Frida |
-| `capture [logfile]` | Capture a DRM key from Frida and download the book |
 | `search [query]` | Search catalog — pick an action from the results |
 | `shelf` | List borrowed books — select to download or return |
 | `borrow <id or URL>` | Borrow a book by ID or URL |
@@ -129,20 +127,20 @@ Session lifetime: the access token lasts **1 hour**; the refresh token lasts
 **7 days**. `attestDevice()` refreshes automatically. After 7 days, run
 `register --force` again.
 
-### 3. Search & Download
+### 3. Search & Borrow
 
 ```bash
 ./bin/ipusnas search "prabowo"
 ```
 
-_Displays matching books; select one to borrow and download interactively._
+_Displays matching books; select one to borrow. Use `shelf` to download or return a borrowed book._
 
 ### 4. Direct Download
 
 If you already have the book URL or ID:
 
 ```bash
-./bin/ipusnas download "https://ipusnas2.perpusnas.go.id/book/uuid-here"
+./bin/ipusnas download "https://ipusnas.perpusnas.go.id/book/uuid-here"
 ```
 
 ### 5. Shelf & Return
@@ -152,30 +150,13 @@ If you already have the book URL or ID:
 ./bin/ipusnas return <book-id-or-url>
 ```
 
-### 6. Frida Capture (fallback)
-
-If registration is not possible, `capture` obtains the DRM key from the app
-itself and downloads the book host-side:
-
-```bash
-# Spawn the app under Frida, then open a borrowed book in the app
-./bin/ipusnas capture
-
-# Reuse a saved Frida log instead of spawning the app
-./bin/ipusnas capture /tmp/ipusnas-frida.log
-```
-
-It consumes the `[drm-capture]` line emitted by `frida/drm-logger.js`, decrypts
-the PP2 payload with the app's attestation JWT, downloads the `.mdrm`, and
-unlocks the PDF/EPUB. This path does not use the CLI's PoP session.
-
-### 7. Doctor
+### 6. Doctor
 
 ```bash
 ./bin/ipusnas doctor --verbose
 ```
 
-### 8. Custom QPDF Path (optional)
+### 7. Custom QPDF Path (optional)
 
 Point to your own `qpdf` binary instead of the bundled one:
 

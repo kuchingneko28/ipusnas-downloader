@@ -13,15 +13,20 @@ export const REFRESH_PATH = '/trust/api/token/refresh';
 const REFRESH_URL = `${BASE_URL}${REFRESH_PATH}`;
 const log = logger.scope('attestation');
 
-export function isJwtExpired(token: string): boolean {
+export function jwtExpiresAt(token: string): Date | null {
   try {
     const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as {
       exp?: number;
     };
-    return Date.now() / 1000 > (payload.exp || 0);
+    return typeof payload.exp === 'number' ? new Date(payload.exp * 1000) : null;
   } catch {
-    return true;
+    return null;
   }
+}
+
+export function isJwtExpired(token: string): boolean {
+  const expiresAt = jwtExpiresAt(token);
+  return !expiresAt || Date.now() > expiresAt.getTime();
 }
 
 /** Exchange the refresh token for a new access token, signed with the CLI key. */

@@ -1,8 +1,7 @@
 /**
  * iPusnas book artifacts — download, unpack, and decrypt an MDRM archive.
  *
- * Shared by the authenticated `download` command and the Frida `capture`
- * command, which only differ in how they obtain the DRM key.
+ * Shared by the authenticated `download` command and future download sources.
  */
 
 import AdmZip from 'adm-zip';

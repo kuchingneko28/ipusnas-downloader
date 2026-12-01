@@ -1,20 +1,13 @@
 /**
- * Parsing helpers for the machine-readable lines emitted by the bundled Frida
- * scripts.
+ * Parsing helpers for the machine-readable attestation line emitted by the
+ * bundled Frida script.
  *
  *  - `[attest-session]` access/refresh token + device id from the app
- *  - `[drm-capture]`    PP2 payload + attestation JWT (for downloading a key)
  *
- * Both let the CLI reuse what the app produced without driving its UI.
+ * This lets the CLI reuse what the app produced without driving its UI.
  */
 
-export const CAPTURE_MARKER = '[drm-capture] ';
 export const ATTEST_SESSION_MARKER = '[attest-session] ';
-
-export interface DrmCapture {
-  payload: string;
-  token: string;
-}
 
 export interface AttestationSession {
   access_token: string;
@@ -33,15 +26,6 @@ function parseMarkedJson(line: string, marker: string): Record<string, unknown> 
   }
 }
 
-/** Parse one log line; returns null for anything that is not a valid capture. */
-export function parseCaptureLine(line: string): DrmCapture | null {
-  const parsed = parseMarkedJson(line, CAPTURE_MARKER);
-  if (!parsed) return null;
-  if (typeof parsed.payload !== 'string' || !parsed.payload.startsWith('PP2.')) return null;
-  if (typeof parsed.token !== 'string' || parsed.token.length === 0) return null;
-  return { payload: parsed.payload, token: parsed.token };
-}
-
 export function parseAttestationSessionLine(line: string): AttestationSession | null {
   const parsed = parseMarkedJson(line, ATTEST_SESSION_MARKER);
   if (!parsed) return null;
@@ -53,26 +37,12 @@ export function parseAttestationSessionLine(line: string): AttestationSession | 
   };
 }
 
-function latestParsed<T>(logText: string, parse: (line: string) => T | null): T | null {
-  const lines = logText.split(/\r?\n/);
-  for (let index = lines.length - 1; index >= 0; index--) {
-    const parsed = parse(lines[index]);
-    if (parsed) return parsed;
-  }
-  return null;
-}
-
-/** Return the last DRM capture in a complete log, or null. */
-export function latestCapture(logText: string): DrmCapture | null {
-  return latestParsed(logText, parseCaptureLine);
-}
-
 export interface LineWaitOptions {
   /** Called for every completed line, e.g. to surface Frida's own messages. */
   onLine?: (line: string) => void;
   /** Abort after this many milliseconds. Defaults to 5 minutes. */
   timeoutMs?: number;
-  /** Human-readable subject for timeout/exit errors, e.g. "a DRM key". */
+  /** Human-readable subject for timeout/exit errors, e.g. "an attestation token". */
   description?: string;
 }
 
@@ -82,7 +52,7 @@ async function waitForParsedLine<T>(
   options: LineWaitOptions = {},
 ): Promise<T> {
   const timeoutMs = options.timeoutMs ?? 5 * 60_000;
-  const description = options.description ?? 'a capture';
+  const description = options.description ?? 'an attestation session';
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -115,14 +85,6 @@ async function waitForParsedLine<T>(
   } finally {
     await reader.cancel().catch(() => {});
   }
-}
-
-/** Consume a frida CLI stdout stream until a DRM capture appears. */
-export function waitForCapture(
-  stream: ReadableStream<Uint8Array>,
-  options: LineWaitOptions = {},
-): Promise<DrmCapture> {
-  return waitForParsedLine(stream, parseCaptureLine, options);
 }
 
 /** Consume a frida CLI stdout stream until a completed key-swap session appears. */

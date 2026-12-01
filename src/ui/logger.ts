@@ -59,6 +59,8 @@ export interface Logger {
   step(message: string): void;
   /** Aligned label/value line, used by `doctor`. */
   kv(label: string, value: string): void;
+  /** Actionable follow-up to an error. Always shown, even with --quiet. */
+  hint(message: string): void;
   /** In-place progress detail (stderr, no level prefix). */
   progress(message: string): void;
   /** Namespaced logger, e.g. `logger.scope('api').debug(...)`. */
@@ -98,7 +100,7 @@ function write(
 function createLogger(scope?: string): Logger {
   const log: Logger = {
     debug(message) {
-      if (!isVerbose()) return;
+      if (!isVerbose() || getTerminal().quiet) return;
       write('debug', message, scope, process.stderr);
     },
     info(message) {
@@ -132,6 +134,14 @@ function createLogger(scope?: string): Logger {
       const left = terminal.mode === 'plain' ? `${label}:` : style.dim(label.padEnd(20));
       writeLine(process.stdout, `${left} ${redact(value)}`);
     },
+    hint(message) {
+      if (getTerminal().mode === 'json') {
+        writeLine(process.stderr, JSON.stringify({ level: 'hint', message: redact(message) }));
+        return;
+      }
+      const prefix = getTerminal().mode === 'plain' ? 'hint:' : style.dim('→');
+      writeLine(process.stderr, `${prefix} ${redact(message)}`);
+    },
     progress(message) {
       if (getTerminal().quiet) return;
       if (getTerminal().mode === 'json') {
@@ -150,11 +160,12 @@ function createLogger(scope?: string): Logger {
 export const logger = createLogger();
 
 /**
- * Forward a Frida stdout line in verbose mode. Capture markers are consumed by
- * the calling command and must not be printed again.
+ * Forward a Frida stdout line in verbose mode. The attestation marker is
+ * consumed by the calling command and must not be printed again.
  */
 export function forwardFridaLine(line: string): void {
   if (!isVerbose()) return;
-  if (line.includes('[attest-session]') || line.includes('[drm-capture]')) return;
-  if (/^\[[\w.-]+\]/.test(line)) logger.scope('frida').debug(line);
+  if (line.includes('[attest-session]')) return;
+  const match = line.match(/^\[([\w.-]+)\]\s*(.*)$/);
+  if (match) logger.scope(match[1]).debug(match[2]);
 }

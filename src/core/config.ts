@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { LoginData } from '../api/types';
 import type { JwkPublicKey } from './crypto';
 import { logger } from '../cli/ui';
+import { maskEmail } from '../utils/format';
 
 export interface SessionData {
   deviceId: string;
@@ -35,6 +36,10 @@ let cache: SessionData | null = null;
 const configPath = path.resolve(process.env.IPUSNAS_CONFIG || path.join(process.cwd(), 'config.json'));
 const log = logger.scope('config');
 
+export function getConfigPath(): string {
+  return configPath;
+}
+
 function loadSession(): SessionData | null {
   try {
     if (fs.existsSync(configPath)) {
@@ -61,7 +66,7 @@ function loadSession(): SessionData | null {
         attestationRefreshToken: configData.attestation_refresh_token || '',
         user: configData.user || undefined,
       };
-      log.debug(`loaded device=${configData.device_id} email=${configData.email || 'none'}`);
+      log.debug(`loaded device=${configData.device_id} email=${maskEmail(configData.email)}`);
       return cache;
     }
     log.debug('config file not found');

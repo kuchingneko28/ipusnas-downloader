@@ -13,18 +13,15 @@ export * from './errors';
 export * from './logger';
 export * from './progress';
 export * from './prompts';
+export * from './render';
 
 /** Banner shown only for interactive human sessions. */
 export function intro(title: string): void {
   if (isHuman() && isInteractive()) clack.intro(title);
 }
 
-/** Closing line; plain mode gets a normal line, quiet mode gets nothing. */
+/** Closing line; shown only for interactive sessions. */
 export function outro(message: string): void {
-  if (isQuiet()) return;
-  if (isHuman() && isInteractive()) {
-    clack.outro(message);
-    return;
-  }
-  process.stdout.write(message + '\n');
+  if (isQuiet() || !isHuman() || !isInteractive()) return;
+  clack.outro(message);
 }

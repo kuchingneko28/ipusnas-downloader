@@ -7,11 +7,12 @@
 
 import { refreshAttestation, isJwtExpired } from '../core/attestation';
 import { getSession, saveSession, type SessionData } from '../core/config';
+import { maskEmail } from '../utils/format';
 import { logger } from '../cli/ui';
 import { BASE_URL } from './constants';
 import type { LoginData, LoginResponse } from './types';
 
-export { isJwtExpired } from '../core/attestation';
+export { isJwtExpired, jwtExpiresAt } from '../core/attestation';
 
 // ─── Endpoints ───────────────────────────────────────────────────────────────
 
@@ -88,7 +89,7 @@ export async function loginUser(email?: string, password?: string): Promise<Logi
     email: resolvedEmail,
     user: loginBody.data,
   });
-  log.debug(`login success email=${resolvedEmail} user_id=${loginBody.data?.id}`);
+  log.debug(`login success email=${maskEmail(resolvedEmail)} user_id=${loginBody.data?.id}`);
 
   return loginBody.data!;
 }

@@ -26,7 +26,7 @@ export async function runCommand(
 
     const details = describeError(err);
     logger.error(details.message);
-    if (details.hint) logger.info(details.hint);
+    if (details.hint) logger.hint(details.hint);
     if (isVerbose() && details.stack) logger.debug(details.stack);
     outro('Failed.');
     process.exitCode = 1;

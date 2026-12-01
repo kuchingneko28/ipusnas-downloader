@@ -27,7 +27,14 @@ try {
   if (parsed.options.quiet) setQuiet(true);
 
   if (!cli.matchedCommand && !parsed.options.help && !parsed.options.version) {
-    cli.outputHelp();
+    const command = parsed.args[0];
+    if (command) {
+      logger.error(`Unknown command: ${command}`);
+      logger.hint('Run `ipusnas --help` to see available commands.');
+      process.exitCode = 1;
+    } else {
+      cli.outputHelp();
+    }
   }
 } catch (err: unknown) {
   // cac throws synchronously for bad usage (unknown option, missing arg).

@@ -4,7 +4,7 @@ import { unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { attestDevice, isJwtExpired } from '../../api/auth';
-import { waitForAttestationSession } from '../../core/capture';
+import { waitForAttestationSession } from '../../core/attestation-session';
 import { getSession, saveSession } from '../../core/config';
 import { generateP256KeyPair } from '../../core/crypto';
 import { spawnFrida, stopFrida } from '../../core/frida';

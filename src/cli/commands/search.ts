@@ -1,17 +1,24 @@
 import type { CAC } from 'cac';
 import { searchBooks } from '../../api/client';
 import type { Book } from '../../api/types';
-import { logger, promptSelect, promptText, withSpinner } from '../ui';
+import {
+  isInteractive,
+  isJson,
+  logger,
+  printBookList,
+  printJson,
+  promptSelect,
+  promptText,
+  withSpinner,
+} from '../ui';
 import { runCommand } from './run';
 import { borrowCommand } from './borrow';
-import { downloadCommand } from './download';
-import { returnCommand } from './return';
 
 const PAGE = 25;
 const log = logger.scope('search');
 
 type SelectValue = Book | '__next' | '__prev' | null;
-type ActionValue = 'borrow' | 'download' | 'return' | 'back' | null;
+type ActionValue = 'borrow' | 'back' | null;
 
 async function searchCommand(query?: string): Promise<void> {
   const activeQuery = query || (await promptText('Search query'));
@@ -22,9 +29,8 @@ async function searchCommand(query?: string): Promise<void> {
   let hasMore = false;
 
   async function loadPage(): Promise<void> {
-    results = await withSpinner(`Searching "${activeQuery}"...`, () =>
-      searchBooks(activeQuery, PAGE, offset),
-    );
+    const load = () => searchBooks(activeQuery, PAGE, offset);
+    results = isInteractive() ? await withSpinner(`Searching "${activeQuery}"...`, load) : await load();
     hasMore = results.length === PAGE;
   }
 
@@ -32,6 +38,16 @@ async function searchCommand(query?: string): Promise<void> {
   log.debug(`"${activeQuery}": ${results.length} results`);
   if (!results.length) {
     logger.warn('No books found.');
+    return;
+  }
+
+  // Non-interactive runs print the page and exit instead of failing at a prompt.
+  if (isJson()) {
+    printJson(results);
+    return;
+  }
+  if (!isInteractive()) {
+    printBookList(results);
     return;
   }
 
@@ -68,14 +84,11 @@ async function searchCommand(query?: string): Promise<void> {
 
     const action: ActionValue = await promptSelect('Action:', [
       { value: 'borrow' as ActionValue, label: 'Borrow' },
-      { value: 'download' as ActionValue, label: 'Download (if borrowed)' },
-      { value: 'return' as ActionValue, label: 'Return' },
       { value: 'back' as ActionValue, label: '← Back' },
     ]);
 
+    if (action === 'back') continue;
     if (action === 'borrow') await borrowCommand(picked.id, picked.book_title);
-    else if (action === 'download') await downloadCommand(picked.id, picked.book_title);
-    else if (action === 'return') await returnCommand(picked.id, picked.book_title);
     break;
   }
 }
