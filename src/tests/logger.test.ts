@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { forwardFridaLine, logger, redact } from '../ui/logger';
 import { spinner, withSpinner } from '../ui/progress';
-import { outro } from '../ui';
+import { intro, outro } from '../ui';
 import { configureTerminal } from '../ui/terminal';
 
 let stdout = '';
@@ -101,6 +101,13 @@ describe('logger levels and streams', () => {
     logger.debug('hidden');
     expect(stderr).toBe('');
   });
+
+  it('uses ANSI colors in human mode when color is enabled', () => {
+    configureTerminal({ mode: 'human', color: true, interactive: false, quiet: false, verbose: false });
+    logger.success('ok');
+    expect(stdout).toContain('\x1b[32m');
+    expect(stdout).toContain('ok');
+  });
 });
 
 describe('logger output modes', () => {
@@ -143,6 +150,13 @@ describe('logger output modes', () => {
   it('does not print the closing line in plain mode', () => {
     configureTerminal({ mode: 'plain' });
     outro('Done.');
+    expect(stdout).toBe('');
+    expect(stderr).toBe('');
+  });
+
+  it('suppresses the intro banner in quiet mode', () => {
+    configureTerminal({ mode: 'human', color: false, interactive: true, quiet: true, verbose: false });
+    intro('Test');
     expect(stdout).toBe('');
     expect(stderr).toBe('');
   });
@@ -200,6 +214,15 @@ describe('spinner and progress', () => {
     const progress = spinner();
     progress.start('working');
     progress.error('failed');
+    expect(stdout).toBe('');
+    expect(stderr).toBe('');
+  });
+
+  it('does not animate or print success in quiet human mode', () => {
+    configureTerminal({ mode: 'human', color: false, interactive: true, quiet: true, verbose: false });
+    const progress = spinner();
+    progress.start('working');
+    progress.stop('done');
     expect(stdout).toBe('');
     expect(stderr).toBe('');
   });

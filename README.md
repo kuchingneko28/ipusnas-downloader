@@ -82,10 +82,18 @@ Global options:
 | Option | Description |
 | --- | --- |
 | `--verbose` | Debug output, including forwarded Frida logs |
-| `--quiet` | Suppress non-error output |
+| `--quiet` | Only show warnings and errors |
 | `--json` | Print one JSON result on stdout (diagnostics still go to stderr) |
 | `--non-interactive` | Disable interactive prompts |
 | `--output <dir>` | Directory for downloaded books (default: `./downloads`) |
+| `--folder` | Put each book in its own folder |
+| `--metadata` | Write an `info.json` sidecar next to each book |
+
+Colors are enabled only on a TTY. Use `NO_COLOR=1` to disable them or `FORCE_COLOR=1`
+to force them; `--json` output is always uncolored.
+
+Results go to stdout; logs go to stderr. `--verbose` adds scoped debug lines,
+while `--quiet` keeps only warnings and errors.
 
 | Command | Description |
 | --- | --- |
@@ -168,6 +176,24 @@ Choose a different output directory with `--output`:
 
 ```bash
 ./bin/ipusnas download <book-id> --output ~/Books
+```
+
+By default books are saved flat:
+
+```text
+~/Books/Dumai dan Kearifan Lokal....pdf
+```
+
+Use `--folder` for one directory per book and `--metadata` for a sidecar:
+
+```bash
+./bin/ipusnas download <book-id> --folder --metadata
+```
+
+```text
+~/Books/Dumai dan Kearifan Lokal..../
+  Dumai dan Kearifan Lokal....pdf
+  Dumai dan Kearifan Lokal....info.json
 ```
 
 ### 5. Shelf & Return

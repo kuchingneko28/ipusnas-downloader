@@ -57,6 +57,8 @@ const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  delete process.env.IPUSNAS_FOLDER;
+  delete process.env.IPUSNAS_METADATA;
   shelfHandler = async () => [{ id: 'b1', book_id: 'b1', epustaka_id: 'e1', book_title: 'Test' }];
   secureKeyHandler = defaultSecureKeyHandler;
   secureKeyCalls = 0;
@@ -113,8 +115,62 @@ describe('download command', () => {
     const result = await downloadCommand('b1');
 
     expect(result.status).toBe('downloaded');
-    expect(result.path).toMatch(/_decrypted\.pdf$/);
+    expect(result.path).toMatch(/\.pdf$/);
     expect(fs.readFileSync(result.path!, 'utf-8')).toBe('plain-pdf');
     expect(secureKeyCalls).toBe(0);
+  });
+
+  it('writes folder layout and metadata when enabled', async () => {
+    process.env.IPUSNAS_FOLDER = '1';
+    process.env.IPUSNAS_METADATA = '1';
+    shelfHandler = async () => [
+      {
+        id: 'b2',
+        book_id: 'b2',
+        book_title: 'Folder Book',
+        book_author: 'Author',
+        using_drm: false,
+        url_file: 'https://cdn.example/folder.pdf',
+        file_ext: 'pdf',
+      },
+    ];
+    globalThis.fetch = mock(
+      async (_url: string | URL | Request) =>
+        new Response('folder-pdf', { status: 200, headers: { 'content-length': '10' } }),
+    ) as unknown as typeof fetch;
+
+    const result = await downloadCommand('b2');
+
+    expect(result.path).toBe(path.join(outputDir, 'Folder Book', 'Folder Book.pdf'));
+    const metadataPath = path.join(outputDir, 'Folder Book', 'Folder Book.info.json');
+    const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf-8'));
+    expect(metadata.bookId).toBe('b2');
+    expect(metadata.author).toBe('Author');
+    expect(metadata.drm).toBe(false);
+  });
+
+  it('reuses a download from the old underscore folder layout', async () => {
+    const legacyPath = path.join(outputDir, 'Legacy_Book', 'Legacy_Book_decrypted.pdf');
+    fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
+    fs.writeFileSync(legacyPath, 'legacy-pdf');
+
+    shelfHandler = async () => [
+      {
+        id: 'b3',
+        book_id: 'b3',
+        book_title: 'Legacy Book',
+        using_drm: false,
+        url_file: 'https://cdn.example/legacy.pdf',
+        file_ext: 'pdf',
+      },
+    ];
+    const fetchMock = mock(async (_url: string | URL | Request) => new Response('new-pdf'));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await downloadCommand('b3');
+
+    expect(result.status).toBe('already-downloaded');
+    expect(result.path).toBe(legacyPath);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

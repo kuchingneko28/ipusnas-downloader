@@ -7,10 +7,12 @@ import packageJson from '../package.json';
 const cli = cac('ipusnas');
 cli.usage('<command> [options]');
 cli.option('--verbose', 'Enable verbose logging');
-cli.option('--quiet', 'Suppress non-error output');
+cli.option('--quiet', 'Only show warnings and errors');
 cli.option('--json', 'Machine-readable JSON output');
 cli.option('--non-interactive', 'Disable interactive prompts');
 cli.option('--output <dir>', 'Directory for downloaded books');
+cli.option('--folder', 'Put each book in its own folder');
+cli.option('--metadata', 'Write an info.json next to each book');
 registerCommands(cli);
 cli.example('ipusnas search "prabowo"');
 cli.example('ipusnas search "prabowo" --json');
@@ -35,6 +37,8 @@ setVerbose(process.argv.includes('--verbose'));
 setQuiet(process.argv.includes('--quiet'));
 if (process.argv.includes('--json')) configureTerminal({ mode: 'json' });
 if (process.argv.includes('--non-interactive')) configureTerminal({ interactive: false });
+if (process.argv.includes('--folder')) process.env.IPUSNAS_FOLDER = '1';
+if (process.argv.includes('--metadata')) process.env.IPUSNAS_METADATA = '1';
 const outputDir = argvValue('--output');
 if (outputDir) process.env.IPUSNAS_OUTPUT_DIR = outputDir;
 
@@ -44,6 +48,8 @@ try {
   if (parsed.options.quiet) setQuiet(true);
   if (parsed.options.json) configureTerminal({ mode: 'json' });
   if (parsed.options.nonInteractive) configureTerminal({ interactive: false });
+  if (parsed.options.folder) process.env.IPUSNAS_FOLDER = '1';
+  if (parsed.options.metadata) process.env.IPUSNAS_METADATA = '1';
   if (typeof parsed.options.output === 'string') {
     process.env.IPUSNAS_OUTPUT_DIR = parsed.options.output;
   }

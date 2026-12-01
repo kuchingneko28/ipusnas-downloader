@@ -4,7 +4,7 @@ import { isJwtExpired, jwtExpiresAt } from '../../api/auth';
 import { getConfigPath, getSession } from '../../core/config';
 import { maskEmail } from '../../utils/format';
 import { findQpdf, isQpdfAvailable } from '../../utils/qpdf';
-import { AppError, isJson, logger } from '../../ui';
+import { AppError, isJson, logger, style } from '../../ui';
 import { runCommand } from './run';
 
 const log = logger.scope('doctor');
@@ -90,7 +90,10 @@ async function doctorCommand(): Promise<DoctorResult> {
 
   if (!isJson()) {
     logger.step('System');
-    for (const check of checks) logger.kv(check.name, check.detail);
+    for (const check of checks) {
+      const color = check.status === 'ok' ? style.green : check.status === 'warn' ? style.yellow : style.red;
+      logger.kv(check.name, color(check.detail));
+    }
   }
 
   if (session) {

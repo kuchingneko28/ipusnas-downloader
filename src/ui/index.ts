@@ -16,7 +16,8 @@ export * from './render';
 
 /** Banner shown only for interactive human sessions. */
 export function intro(title: string): void {
-  if (isHuman() && isInteractive()) clack.intro(title);
+  if (isQuiet() || !isHuman() || !isInteractive()) return;
+  clack.intro(title);
 }
 
 /** Closing line; shown only for interactive sessions. */

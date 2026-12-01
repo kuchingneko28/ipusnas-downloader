@@ -86,13 +86,15 @@ function write(
   }
 
   const clean = redact(message);
+  const indented = clean.replace(/\n/g, '\n  ');
   let line: string;
   if (terminal.mode === 'plain') {
     const tag = scope ? ` [${scope}]` : '';
-    line = `${PLAIN_LABELS[level]}:${tag} ${clean}`;
+    line = `${PLAIN_LABELS[level]}:${tag} ${indented}`;
   } else {
     const tag = scope ? ` ${style.dim(`[${scope}]`)}` : '';
-    line = `${COLORS[level](SYMBOLS[level])}${tag} ${clean}`;
+    const body = level === 'debug' ? style.gray(clean) : clean;
+    line = `${COLORS[level](SYMBOLS[level])}${tag} ${body.replace(/\n/g, '\n  ')}`;
   }
   writeLine(stream, line);
 }

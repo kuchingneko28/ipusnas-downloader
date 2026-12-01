@@ -34,7 +34,7 @@ export function formatRate(bytesPerSecond: number): string {
  */
 export function spinner(): Progress {
   const terminal = getTerminal();
-  if (terminal.mode === 'human' && terminal.interactive && !terminal.verbose) {
+  if (terminal.mode === 'human' && terminal.interactive && !terminal.verbose && !terminal.quiet) {
     const progress = clack.spinner();
     return {
       start: (message) => progress.start(message),

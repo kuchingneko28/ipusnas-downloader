@@ -1,7 +1,5 @@
 /**
  * iPusnas book artifacts — download, unpack, and decrypt an MDRM archive.
- *
- * Shared by the authenticated `download` command and future download sources.
  */
 
 import AdmZip from 'adm-zip';
@@ -10,10 +8,30 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { formatBytes, formatRate, logger, spinner } from '../ui';
-import { getDownloadsDir, sanitizeFilename } from '../utils/paths';
+import {
+  getDownloadsDir,
+  sanitizeFilename,
+  useFolderLayout,
+  useMetadataSidecar,
+} from '../utils/paths';
 import { decryptPdf } from '../utils/qpdf';
 
 const log = logger.scope('download');
+
+export interface BookArtifact {
+  path: string;
+  reused: boolean;
+}
+
+export interface BookOutputInfo {
+  title: string;
+  extension?: string;
+  sourceUrl: string;
+  author?: string;
+  bookId?: string;
+  borrowId?: string;
+  drm?: boolean;
+}
 
 /**
  * Resolve an archive entry path and verify it stays inside extractDir.
@@ -31,19 +49,124 @@ function resolveEntryPath(extractDir: string, entryName: string): string {
   return resolved;
 }
 
-function findExistingDownload(outDir: string): string | null {
-  const existing = fs
-    .readdirSync(outDir)
-    .find((file) => file.endsWith('_decrypted.pdf') || file.endsWith('_decrypted.epub'));
-  return existing ? path.join(outDir, existing) : null;
+function normalizeExtension(extension: string | undefined): string {
+  return (extension || 'pdf').replace(/^\./, '').toLowerCase() || 'pdf';
 }
 
-/**
- * A finished book file. `reused` is true when an earlier download was found.
- */
-export interface BookArtifact {
-  path: string;
-  reused: boolean;
+function baseName(info: BookOutputInfo): string {
+  const safeTitle = sanitizeFilename(info.title);
+  if (safeTitle) return safeTitle;
+  return info.bookId ? `book-${info.bookId.slice(0, 8)}` : 'book';
+}
+
+/** The sanitizer used by earlier releases, for finding old download folders. */
+function legacyBaseName(title: string): string {
+  return title.replace(/[^a-z0-9]/gi, '_').replace(/_{2,}/g, '_');
+}
+
+function outputDirectory(base: string): string {
+  const root = getDownloadsDir();
+  return useFolderLayout() ? path.join(root, base) : root;
+}
+
+function finalBookPath(base: string, extension: string): string {
+  return path.join(outputDirectory(base), `${base}.${extension}`);
+}
+
+function metadataPath(base: string): string {
+  return path.join(outputDirectory(base), `${base}.info.json`);
+}
+
+function readMetadataBookId(filePath: string): string | undefined {
+  try {
+    const data = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as { bookId?: unknown };
+    return typeof data.bookId === 'string' ? data.bookId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Avoid overwriting a different book that happens to share a title. */
+function resolveBaseName(info: BookOutputInfo): string {
+  const base = baseName(info);
+  if (!useMetadataSidecar() || !info.bookId) return base;
+
+  const existingId = readMetadataBookId(metadataPath(base));
+  if (existingId && existingId !== info.bookId) {
+    return `${base} [${info.bookId.slice(0, 8)}]`;
+  }
+  return base;
+}
+
+function candidatePaths(base: string, extension: string): string[] {
+  const root = getDownloadsDir();
+  return useFolderLayout()
+    ? [path.join(root, base, `${base}.${extension}`), path.join(root, base, `${base}_decrypted.${extension}`)]
+    : [path.join(root, `${base}.${extension}`), path.join(root, base, `${base}_decrypted.${extension}`)];
+}
+
+function findExistingBook(
+  info: BookOutputInfo,
+  extensions: string[],
+): { path: string; base: string } | null {
+  const base = resolveBaseName(info);
+  const root = getDownloadsDir();
+
+  for (const extension of extensions) {
+    for (const candidate of candidatePaths(base, extension)) {
+      if (fs.existsSync(candidate)) return { path: candidate, base };
+    }
+  }
+
+  // Old releases stored downloads under a title sanitized with `[^a-z0-9]`.
+  const legacyBase = legacyBaseName(info.title);
+  if (legacyBase && legacyBase !== base) {
+    for (const extension of extensions) {
+      const legacyPaths = [
+        path.join(root, legacyBase, `${legacyBase}_decrypted.${extension}`),
+        path.join(root, legacyBase, `${legacyBase}.${extension}`),
+      ];
+      for (const candidate of legacyPaths) {
+        if (fs.existsSync(candidate)) return { path: candidate, base };
+      }
+    }
+  }
+
+  return null;
+}
+
+/** Check for an existing download without touching the network. */
+export function findExistingBookPath(info: BookOutputInfo): string | null {
+  const extensions = info.extension ? [normalizeExtension(info.extension)] : ['pdf', 'epub'];
+  return findExistingBook(info, extensions)?.path ?? null;
+}
+
+/** Refresh the metadata sidecar for an existing download, if enabled. */
+export function writeBookMetadata(info: BookOutputInfo): void {
+  const existing = findExistingBookPath(info);
+  if (existing) writeMetadata(info, existing, resolveBaseName(info));
+}
+
+function writeMetadata(info: BookOutputInfo, finalPath: string, base: string): void {
+  if (!useMetadataSidecar()) return;
+
+  const metadata = {
+    title: info.title,
+    author: info.author,
+    bookId: info.bookId,
+    borrowId: info.borrowId,
+    sourceUrl: info.sourceUrl,
+    extension: info.extension || path.extname(finalPath).slice(1),
+    drm: info.drm,
+    file: path.basename(finalPath),
+    savedAt: new Date().toISOString(),
+  };
+
+  try {
+    fs.writeFileSync(metadataPath(base), JSON.stringify(metadata, null, 2), 'utf-8');
+  } catch (error) {
+    logger.warn(`Could not write metadata for ${info.title}: ${(error as Error).message}`);
+  }
 }
 
 async function downloadToFile(
@@ -99,35 +222,31 @@ async function downloadToFile(
  * Download a non-DRM book straight to its final file. No archive extraction or
  * PDF decryption is involved.
  */
-export async function downloadDirectBook(
-  urlFile: string,
-  title: string,
-  extension = 'pdf',
-): Promise<BookArtifact> {
-  if (!urlFile) throw new Error('No download URL.');
+export async function downloadDirectBook(info: BookOutputInfo): Promise<BookArtifact> {
+  if (!info.sourceUrl) throw new Error('No download URL.');
 
-  const safeTitle = sanitizeFilename(title) || 'book';
-  const outDir = path.join(getDownloadsDir(), safeTitle);
-  fs.mkdirSync(outDir, { recursive: true });
-
-  const existing = findExistingDownload(outDir);
+  const extension = normalizeExtension(info.extension);
+  const existing = findExistingBook({ ...info, extension }, [extension]);
   if (existing) {
-    logger.info(`Already downloaded: ${existing}`);
-    return { path: existing, reused: true };
+    logger.info(`Already downloaded: ${existing.path}`);
+    writeMetadata({ ...info, extension }, existing.path, existing.base);
+    return { path: existing.path, reused: true };
   }
 
-  const ext = (extension || 'pdf').replace(/^\./, '').toLowerCase();
-  const finalPath = path.join(outDir, `${safeTitle}_decrypted.${ext}`);
-  const tmpFile = path.join(outDir, `.${safeTitle}.${randomUUID()}.part`);
+  const base = resolveBaseName(info);
+  const finalPath = finalBookPath(base, extension);
+  fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+  const tmpFile = path.join(path.dirname(finalPath), `.${base}.${randomUUID()}.part`);
   const progress = spinner();
-  progress.start(`Downloading ${title}...`);
+  progress.start(`Downloading ${info.title}...`);
 
   try {
-    const size = await downloadToFile(urlFile, tmpFile, (detail) =>
-      progress.message(`Downloading ${title}... ${detail}`),
+    const size = await downloadToFile(info.sourceUrl, tmpFile, (detail) =>
+      progress.message(`Downloading ${info.title}... ${detail}`),
     );
     fs.renameSync(tmpFile, finalPath);
     progress.stop(`Downloaded ${formatBytes(size)}`);
+    writeMetadata({ ...info, extension }, finalPath, base);
     return { path: finalPath, reused: false };
   } catch (err: unknown) {
     progress.error('Download failed');
@@ -141,23 +260,20 @@ export async function downloadDirectBook(
  * Download an MDRM archive and write the unlocked PDF/EPUB next to `title`.
  * Returns the final path. Throws with a user-facing message on any failure.
  */
-
 export async function downloadAndDecryptBook(
   urlFile: string,
   zipPassword: string,
   pdfPassword: string,
-  title: string,
+  info: BookOutputInfo,
 ): Promise<BookArtifact> {
   if (!urlFile) throw new Error('No download URL.');
 
-  const safeTitle = sanitizeFilename(title) || 'book';
-  const outDir = path.join(getDownloadsDir(), safeTitle);
-  fs.mkdirSync(outDir, { recursive: true });
-
-  const existing = findExistingDownload(outDir);
+  const knownExtension = info.extension ? [normalizeExtension(info.extension)] : ['pdf', 'epub'];
+  const existing = findExistingBook(info, knownExtension);
   if (existing) {
-    logger.info(`Already downloaded: ${existing}`);
-    return { path: existing, reused: true };
+    logger.info(`Already downloaded: ${existing.path}`);
+    writeMetadata(info, existing.path, existing.base);
+    return { path: existing.path, reused: true };
   }
 
   // The download is a zip file under an .mdrm extension. Both temp artifacts
@@ -167,10 +283,10 @@ export async function downloadAndDecryptBook(
 
   try {
     const downloadSpinner = spinner();
-    downloadSpinner.start(`Downloading ${title}...`);
+    downloadSpinner.start(`Downloading ${info.title}...`);
     try {
       const size = await downloadToFile(urlFile, tmpFile, (detail) =>
-        downloadSpinner.message(`Downloading ${title}... ${detail}`),
+        downloadSpinner.message(`Downloading ${info.title}... ${detail}`),
       );
       downloadSpinner.stop(`Downloaded ${formatBytes(size)}`);
     } catch (err: unknown) {
@@ -185,7 +301,12 @@ export async function downloadAndDecryptBook(
       if (!entries.length) throw new Error('Empty archive');
 
       const hasMoco = entries.some((entry) => entry.entryName.toLowerCase().endsWith('.moco'));
-      log.debug(`type=${hasMoco ? 'PDF' : 'EPUB'}`);
+      const extension = hasMoco ? 'pdf' : 'epub';
+      const finalInfo = { ...info, extension };
+      const base = resolveBaseName(finalInfo);
+      const finalPath = finalBookPath(base, extension);
+      fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+      log.debug(`type=${extension.toUpperCase()}`);
 
       fs.rmSync(extractDir, { recursive: true, force: true });
       // EPUB archives are passworded with the last 64 chars of the decrypted
@@ -194,20 +315,19 @@ export async function downloadAndDecryptBook(
 
       if (hasMoco) {
         const mocoEntry = entries.find((entry) => entry.entryName.toLowerCase().endsWith('.moco'))!;
-        const finalPdf = path.join(outDir, `${safeTitle}_decrypted.pdf`);
         const pdfSpinner = spinner();
         pdfSpinner.start('Decrypting PDF...');
         try {
-          await decryptPdf(resolveEntryPath(extractDir, mocoEntry.entryName), finalPdf, pdfPassword);
+          await decryptPdf(resolveEntryPath(extractDir, mocoEntry.entryName), finalPath, pdfPassword);
           pdfSpinner.stop('PDF decrypted');
-          return { path: finalPdf, reused: false };
+          writeMetadata(finalInfo, finalPath, base);
+          return { path: finalPath, reused: false };
         } catch (err: unknown) {
           pdfSpinner.error('Decryption failed');
           throw err;
         }
       }
 
-      const finalEpub = path.join(outDir, `${safeTitle}_decrypted.epub`);
       const epubSpinner = spinner();
       epubSpinner.start('Rebuilding EPUB archive...');
       try {
@@ -228,10 +348,11 @@ export async function downloadAndDecryptBook(
             fileCount++;
           }
         }
-        epubZip.writeZip(finalEpub);
+        epubZip.writeZip(finalPath);
         log.debug(`rebuilt EPUB with ${fileCount} files`);
         epubSpinner.stop('EPUB rebuilt');
-        return { path: finalEpub, reused: false };
+        writeMetadata(finalInfo, finalPath, base);
+        return { path: finalPath, reused: false };
       } catch (err: unknown) {
         epubSpinner.error('Rebuild failed');
         throw err;
