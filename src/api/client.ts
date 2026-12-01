@@ -221,7 +221,7 @@ export async function listShelf(): Promise<ShelfItem[]> {
 
 // ─── Borrow ──────────────────────────────────────────────────────────────────
 
-export async function borrowBook(bookId: string): Promise<void> {
+export async function borrowBook(bookId: string): Promise<BookDetail> {
   const session = getSession();
   if (!session?.user) throw new Error('User not logged in');
 
@@ -249,6 +249,7 @@ export async function borrowBook(bookId: string): Promise<void> {
   );
 
   await trustPost(EP.ACCESS, { credential, device_id: session.deviceId }, deviceToken);
+  return detail;
 }
 
 // ─── DRM Key ─────────────────────────────────────────────────────────────────

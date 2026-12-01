@@ -26,7 +26,7 @@ mock.module('../core/config', () => ({
   },
 }));
 
-const { searchBooks, listShelf, getSecureBorrowKey, returnBook } = await import('../api/client');
+const { searchBooks, listShelf, getSecureBorrowKey, borrowBook, returnBook } = await import('../api/client');
 
 type Route = (url: string) => Response | Promise<Response>;
 
@@ -234,6 +234,39 @@ describe('API client', () => {
     expect(refreshCalls).toBe(1);
     expect(saveCalls).toHaveLength(1);
     expect(headersOf(requests.length - 1).Authorization).toBe('Bearer new');
+  });
+
+  it('returns the book detail when borrowing', async () => {
+    const { privatePem, publicJwk } = generateP256KeyPair();
+    const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString(
+      'base64url',
+    );
+    session = {
+      deviceId: 'd1',
+      userToken: 'tok1',
+      privatePem,
+      publicJwk,
+      attestationToken: `header.${payload}.signature`,
+      user: { access_token: 'tok1', id: 'u1' },
+    };
+    route = (url) => {
+      if (url.includes('book-detail')) {
+        return json({ data: { book_title: 'Detail Title', catalog_info: { organization_id: 'org' } } });
+      }
+      if (url.includes('epustaka-borrow')) {
+        return json({ data: [{ id: 'e1', organization_id: 'org' }] });
+      }
+      if (url.includes('/api/webhook/profile')) {
+        return json({ data: { id: 'u1', email: 'test@example.com', name: 'Test' } });
+      }
+      if (url.includes('/trust/api/access')) return json({ data: {} });
+      return json({}, 500);
+    };
+
+    const detail = await borrowBook('book-1');
+
+    expect(detail.book_title).toBe('Detail Title');
+    expect(requests.some((request) => request.url.endsWith('/trust/api/access'))).toBe(true);
   });
 
   it('throws on a non-OK search response', async () => {

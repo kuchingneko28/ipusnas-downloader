@@ -23,6 +23,8 @@ export interface Book {
 }
 
 export interface BookDetail {
+  book_title?: string;
+  book_author?: string;
   catalog_info?: { organization_id?: string };
 }
 

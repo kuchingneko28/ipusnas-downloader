@@ -12,15 +12,18 @@ export interface BorrowResult {
 
 export async function borrowCommand(bookId?: string, title?: string): Promise<BorrowResult> {
   const id = bookId || extractBookId(await promptText('Book ID or URL'));
-  const resolvedTitle = title || id;
+  let resolvedTitle = title || id;
 
   const shelf = await withSpinner('Checking shelf...', () => listShelf());
-  if (shelf.some((entry) => entry.book_id === id || entry.id === id)) {
+  const existing = shelf.find((entry) => entry.book_id === id || entry.id === id);
+  if (existing) {
+    resolvedTitle = title || existing.book_title || resolvedTitle;
     logger.info('Already borrowed.');
     return { bookId: id, title: resolvedTitle, status: 'already-borrowed' };
   }
 
-  await withSpinner(`Borrowing ${resolvedTitle}...`, () => borrowBook(id));
+  const detail = await withSpinner(`Borrowing ${resolvedTitle}...`, () => borrowBook(id));
+  resolvedTitle = title || detail.book_title || resolvedTitle;
   logger.success(`Borrowed: ${resolvedTitle}`);
   return { bookId: id, title: resolvedTitle, status: 'borrowed' };
 }
