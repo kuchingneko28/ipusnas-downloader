@@ -26,7 +26,7 @@ mock.module('../core/config', () => ({
   },
 }));
 
-const { searchBooks, listShelf, getSecureBorrowKey } = await import('../api/client');
+const { searchBooks, listShelf, getSecureBorrowKey, returnBook } = await import('../api/client');
 
 type Route = (url: string) => Response | Promise<Response>;
 
@@ -258,5 +258,50 @@ describe('API client', () => {
     };
 
     await expect(getSecureBorrowKey('book-1', 'device-tok')).rejects.toThrow(/Network error/);
+  });
+
+  it('returns a book with PUT and borrow_book_id', async () => {
+    session = { deviceId: 'd1', userToken: 'tok1' };
+    route = (url) => (url.includes('/api/webhook/book-return') ? json({ data: { message: 'ok' } }) : json({}, 500));
+
+    await returnBook('borrow-1');
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toContain('/api/webhook/book-return');
+    expect(requests[0].init?.method).toBe('PUT');
+    expect(JSON.parse(String(requests[0].init?.body))).toEqual({ borrow_book_id: 'borrow-1' });
+    expect(headersOf(0).Authorization).toBe('Bearer tok1');
+  });
+
+  it('refreshes the user token before retrying a return', async () => {
+    session = {
+      deviceId: 'd1',
+      userToken: 'old',
+      user: { access_token: 'old', refresh_token: 'rt1', id: 'u1' },
+    };
+    let returnCalls = 0;
+    route = (url) => {
+      if (url.includes('/api/webhook/book-return')) {
+        returnCalls += 1;
+        return returnCalls === 1 ? json({}, 401) : json({ data: { message: 'ok' } });
+      }
+      if (url.includes('/api/auth/refresh-token')) {
+        return json({ data: { access_token: 'new', refresh_token: 'rt2', id: 'u1' } });
+      }
+      return json({}, 500);
+    };
+
+    await returnBook('borrow-1');
+
+    expect(requests).toHaveLength(3); // return(401), refresh, return(retry)
+    expect(headersOf(2).Authorization).toBe('Bearer new');
+    expect(JSON.parse(String(requests[2].init?.body))).toEqual({ borrow_book_id: 'borrow-1' });
+  });
+
+  it('throws when returning a book fails', async () => {
+    session = { deviceId: 'd1', userToken: 'tok1' };
+    route = () => json({ message: 'Not Found' }, 404);
+
+    await expect(returnBook('borrow-1')).rejects.toThrow(/Return failed \(404\): Not Found/);
   });
 });

@@ -23,7 +23,7 @@ const EP = {
   PROFILE: `${BASE_URL}/api/webhook/profile`,
   ACCESS: '/trust/api/access',
   SECURE_KEY: '/trust/api/secure_borrowkey',
-  RETURN: `${BASE_URL}/api/webhook/return-book`,
+  RETURN: `${BASE_URL}/api/webhook/book-return`,
   SHELF: `${BASE_URL}/api/webhook/book-borrow-shelf`,
   REFRESH_TOKEN: `${BASE_URL}/api/auth/refresh-token`,
 } as const;
@@ -268,13 +268,23 @@ export async function getSecureBorrowKey(
 
 // ─── Return ──────────────────────────────────────────────────────────────────
 
-export async function returnBook(borrowId: string): Promise<void> {
-  const token = await getUserToken();
-  const response = await fetch(EP.RETURN, {
-    method: 'POST',
-    headers: { ...HEADERS, Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ borrow_id: borrowId }),
-  });
+export async function returnBook(borrowBookId: string): Promise<void> {
+  const body = JSON.stringify({ borrow_book_id: borrowBookId });
+  const send = (token: string) =>
+    fetch(EP.RETURN, {
+      method: 'PUT',
+      headers: { ...HEADERS, Authorization: `Bearer ${token}` },
+      body,
+    });
+
+  let token = await getUserToken();
+  let response = await send(token);
+
+  if (response.status === 401) {
+    token = await reLogin();
+    response = await send(token);
+  }
+
   if (!response.ok) {
     const serverMessage = await extractApiErrorText(response);
     throw new Error(`Return failed (${response.status}): ${serverMessage || response.statusText}`);
