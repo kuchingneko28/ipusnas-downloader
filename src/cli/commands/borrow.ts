@@ -5,23 +5,24 @@ import { logger, promptText, withSpinner } from '../ui';
 import { runCommand } from './run';
 
 export async function borrowCommand(bookId?: string, title?: string): Promise<void> {
-  if (!bookId) {
-    bookId = extractBookId(await promptText('Book ID or URL'));
-  }
-  if (!title) title = bookId;
+  const id = bookId || extractBookId(await promptText('Book ID or URL'));
+  const resolvedTitle = title || id;
 
-  const shelf = await listShelf();
-  if (shelf.some((entry) => entry.book_id === bookId || entry.id === bookId)) {
+  const shelf = await withSpinner('Checking shelf...', () => listShelf());
+  if (shelf.some((entry) => entry.book_id === id || entry.id === id)) {
     logger.info('Already borrowed.');
     return;
   }
 
-  await withSpinner(`Borrowing ${title || bookId}...`, () => borrowBook(bookId));
-  logger.success(`Borrowed: ${title || bookId}`);
+  await withSpinner(`Borrowing ${resolvedTitle}...`, () => borrowBook(id));
+  logger.success(`Borrowed: ${resolvedTitle}`);
 }
 
 export function register(cli: CAC): void {
-  cli.command('borrow [input]', 'Borrow a book by ID or URL').action(async (input?: string) => {
-    await runCommand('Borrow', true, () => borrowCommand(input ? extractBookId(input) : undefined));
-  });
+  cli
+    .command('borrow [input]', 'Borrow a book by ID or URL')
+    .example('ipusnas borrow <book-id>')
+    .action(async (input?: string) => {
+      await runCommand('Borrow', true, () => borrowCommand(input ? extractBookId(input) : undefined));
+    });
 }

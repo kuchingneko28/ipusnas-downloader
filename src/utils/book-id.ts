@@ -1,15 +1,10 @@
 /**
- * Extract Book ID (UUID) from input string
- * Input can be a full URL or just the ID
+ * Extract a book UUID from a URL or a bare ID.
  */
+const BOOK_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
 export function extractBookId(input: string): string {
-  const uuidRegex = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-
-  const match = input.match(uuidRegex);
-
-  if (match) {
-    return match[0];
-  }
-
-  throw new Error('Invalid Book ID or URL (UUID not found)');
+  const match = input.trim().match(BOOK_ID);
+  if (!match) throw new Error('Invalid book ID or URL (UUID not found).');
+  return match[0];
 }

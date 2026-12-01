@@ -2,15 +2,6 @@
  * iPusnas API Types
  */
 
-export interface AttestResponse {
-  success?: boolean;
-  access_token?: string;
-  refresh_token?: string;
-  device_id?: string;
-  message?: string;
-  data?: AttestResponse;
-}
-
 export interface LoginData {
   access_token: string;
   refresh_token?: string;
@@ -25,14 +16,10 @@ export interface LoginResponse {
   message?: string;
 }
 
-export interface NonceResponse {
-  nonce: string;
-}
-
 export interface Book {
   id: string;
   book_title: string;
-  author_name: string;
+  author_name?: string;
 }
 
 export interface BookDetail {

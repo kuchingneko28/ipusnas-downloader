@@ -5,11 +5,19 @@ import { logger, setVerbose } from './cli/ui';
 import packageJson from '../package.json';
 
 const cli = cac('ipusnas');
+cli.usage('<command> [options]');
 cli.option('--verbose', 'Enable verbose logging');
 registerCommands(cli);
+cli.example('ipusnas search "prabowo"');
+cli.example('ipusnas download <book-id>');
+cli.example('ipusnas register --force');
 
 cli.help();
 cli.version(packageJson.version);
+
+// Set this before cli.parse(): command actions run during parse, and verbose
+// must be active before a command spawns Frida or logs its first line.
+setVerbose(process.argv.includes('--verbose'));
 
 try {
   const parsed = cli.parse();

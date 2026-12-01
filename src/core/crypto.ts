@@ -12,13 +12,13 @@ import {
   sign as cryptoSign,
 } from 'node:crypto';
 import type { AccessData, BorrowPayload } from '../api/types';
-import { logger } from '../cli/ui';
 
 export interface JwkPublicKey {
   kty: string;
   crv: string;
   x: string;
   y: string;
+  alg?: string;
 }
 
 interface JweEnvelope {
@@ -35,12 +35,16 @@ interface Pp2Payload {
   reencrypted_zip_password: string;
   password?: string;
   file_url: string;
+  catalog_id?: string;
+  file_extension?: string;
 }
 
 interface DrmResult {
   urlFile: string;
   zipPassword: string;
   pdfPassword: string;
+  catalogId?: string;
+  fileExtension?: string;
 }
 
 interface P256KeyPair {
@@ -113,10 +117,8 @@ export function decryptDrmPassword(accessData: AccessData, jwt: string): DrmResu
   let urlFile = accessData.url_file || accessData.file_url || '';
 
   if (drmPayload.startsWith('PP2.') || drmPayload.startsWith('{') || drmPayload.startsWith('eyJ')) {
-    logger.debug('[CRYPTO] decrypting PP2 JWE payload');
     const decrypted = decryptJwe<Pp2Payload>(drmPayload, jwt);
     urlFile = decrypted.file_url || urlFile;
-    logger.debug(`[CRYPTO] url_file=${urlFile.slice(0, 60)}...`);
 
     const tempKey = decrypted.temporary_key || '';
     let zipPassword = decryptReencryptedPassword(tempKey, decrypted.reencrypted_zip_password || '');
@@ -125,13 +127,15 @@ export function decryptDrmPassword(accessData: AccessData, jwt: string): DrmResu
     if (!zipPassword) zipPassword = decryptReencryptedPassword(tempKey, decrypted.password || '');
     if (!pdfPassword) pdfPassword = zipPassword;
 
-    logger.debug(
-      `[CRYPTO] zipPassword=${zipPassword ? 'ok' : 'missing'} pdfPassword=${pdfPassword ? 'ok' : 'missing'}`,
-    );
-    return { urlFile, zipPassword, pdfPassword };
+    return {
+      urlFile,
+      zipPassword,
+      pdfPassword,
+      catalogId: typeof decrypted.catalog_id === 'string' ? decrypted.catalog_id : undefined,
+      fileExtension: typeof decrypted.file_extension === 'string' ? decrypted.file_extension : undefined,
+    };
   }
 
-  logger.debug('[CRYPTO] payload is not PP2 — using raw password');
   return { urlFile, zipPassword: drmPayload, pdfPassword: drmPayload };
 }
 
@@ -161,12 +165,11 @@ export function encryptPp2Borrow(payload: BorrowPayload, jwt: string): string {
 // ─── ECDSA P-256 PoP ─────────────────────────────────────────────────────────
 
 export function generateP256KeyPair(): P256KeyPair {
-  logger.debug('[CRYPTO] generating P-256 key pair');
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jwk = publicKey.export({ format: 'jwk' });
   return {
     privatePem: privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
-    publicJwk: { kty: jwk.kty!, crv: jwk.crv!, x: jwk.x!, y: jwk.y! },
+    publicJwk: { kty: jwk.kty!, crv: jwk.crv!, x: jwk.x!, y: jwk.y!, alg: 'ES256' },
   };
 }
 
@@ -182,6 +185,7 @@ export function popHeaders(
   body: Buffer = Buffer.alloc(0),
 ): PopHeaders {
   const bodySha = createHash('sha256').update(body).digest('hex');
+  // 2.1.6 still signs seconds (currentTimeMillis() / 1000), not milliseconds.
   const ts = Math.floor(Date.now() / 1000).toString();
   const nonce = randomBytes(8).toString('hex');
   const jti = crypto.randomUUID();

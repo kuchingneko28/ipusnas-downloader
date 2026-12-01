@@ -17,10 +17,13 @@ async function shelfCommand(): Promise<void> {
   }
 
   const picked: ShelfItem | null = await promptSelect(`Shelf (${books.length} books):`, [
-    ...books.map((book) => ({
-      value: book,
-      label: `${book.book_title || book.book_id} — ${book.book_author || 'Unknown'} (returns ${(book.borrow_end_date || '').slice(0, 10)})`,
-    })),
+    ...books.map((book) => {
+      const returns = (book.borrow_end_date || '').slice(0, 10);
+      return {
+        value: book,
+        label: `${book.book_title || book.book_id} — ${book.book_author || 'Unknown author'}${returns ? ` (returns ${returns})` : ''}`,
+      };
+    }),
     { value: null, label: '← Back' },
   ]);
 
@@ -37,7 +40,10 @@ async function shelfCommand(): Promise<void> {
 }
 
 export function register(cli: CAC): void {
-  cli.command('shelf', 'View borrowed books - select to download or return').action(async () => {
-    await runCommand('Shelf', true, shelfCommand);
-  });
+  cli
+    .command('shelf', 'View borrowed books and choose an action')
+    .example('ipusnas shelf')
+    .action(async () => {
+      await runCommand('Shelf', true, shelfCommand);
+    });
 }

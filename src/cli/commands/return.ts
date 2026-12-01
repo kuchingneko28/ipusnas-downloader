@@ -5,26 +5,27 @@ import { logger, promptText, withSpinner } from '../ui';
 import { runCommand } from './run';
 
 export async function returnCommand(borrowId?: string, title?: string): Promise<void> {
-  if (!borrowId) {
-    borrowId = await promptText('Borrow ID, Book ID, or Title');
-  }
-  if (!title) title = borrowId;
+  const target = borrowId || (await promptText('Borrow ID, Book ID, or Title'));
+  const resolvedTitle = title || target;
 
-  const shelf = await listShelf();
+  const shelf = await withSpinner('Checking shelf...', () => listShelf());
   const shelfEntry = shelf.find(
-    (entry) => entry.id === borrowId || entry.book_id === borrowId || entry.book_title === borrowId,
+    (entry) => entry.id === target || entry.book_id === target || entry.book_title === target,
   );
   if (!shelfEntry) {
     logger.info('Not borrowed.');
     return;
   }
 
-  await withSpinner(`Returning ${title || borrowId}...`, () => returnBook(shelfEntry.id));
-  logger.success(`Returned: ${title || borrowId}`);
+  await withSpinner(`Returning ${resolvedTitle}...`, () => returnBook(shelfEntry.id));
+  logger.success(`Returned: ${resolvedTitle}`);
 }
 
 export function register(cli: CAC): void {
-  cli.command('return [input]', 'Return a borrowed book by ID or URL').action(async (input?: string) => {
-    await runCommand('Return', true, () => returnCommand(input ? extractBookId(input) : undefined));
-  });
+  cli
+    .command('return [input]', 'Return a borrowed book by ID or URL')
+    .example('ipusnas return <book-id>')
+    .action(async (input?: string) => {
+      await runCommand('Return', true, () => returnCommand(input ? extractBookId(input) : undefined));
+    });
 }

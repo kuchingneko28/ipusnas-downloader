@@ -2,9 +2,10 @@
  * iPusnas API Client — PP2-only
  */
 
-import { encryptPp2Borrow, popHeaders, type PopHeaders } from '../core/crypto';
+import { encryptPp2Borrow, popHeaders, type JwkPublicKey, type PopHeaders } from '../core/crypto';
 import { getSession, saveSession } from '../core/config';
-import { attestDevice, loginUser, BASE, HEADERS } from './auth';
+import { attestDevice, loginUser, HEADERS } from './auth';
+import { BASE_URL } from './constants';
 import { extractApiError, extractApiErrorText } from './errors';
 import { logger } from '../cli/ui';
 import type { AccessData, Book, BookDetail, Epustaka, LoginData, Profile, ShelfItem } from './types';
@@ -16,15 +17,15 @@ import type { AccessData, Book, BookDetail, Epustaka, LoginData, Profile, ShelfI
 const DEFAULT_ORG_ID = '1fe99d3c-b272-40cd-8d9c-a4871f4eaef2';
 
 const EP = {
-  SEARCH: `${BASE}/api/webhook/search-book`,
-  BOOK_DETAIL: `${BASE}/api/webhook/book-detail`,
-  EPUSTAKA: `${BASE}/api/webhook/epustaka-borrow`,
-  PROFILE: `${BASE}/api/webhook/profile`,
+  SEARCH: `${BASE_URL}/api/webhook/search-book`,
+  BOOK_DETAIL: `${BASE_URL}/api/webhook/book-detail`,
+  EPUSTAKA: `${BASE_URL}/api/webhook/epustaka-borrow`,
+  PROFILE: `${BASE_URL}/api/webhook/profile`,
   ACCESS: '/trust/api/access',
   SECURE_KEY: '/trust/api/secure_borrowkey',
-  RETURN: `${BASE}/api/webhook/return-book`,
-  SHELF: `${BASE}/api/webhook/book-borrow-shelf`,
-  REFRESH_TOKEN: `${BASE}/api/auth/refresh-token`,
+  RETURN: `${BASE_URL}/api/webhook/return-book`,
+  SHELF: `${BASE_URL}/api/webhook/book-borrow-shelf`,
+  REFRESH_TOKEN: `${BASE_URL}/api/auth/refresh-token`,
 } as const;
 
 // ─── Fetch Helpers ───────────────────────────────────────────────────────────
@@ -92,60 +93,76 @@ async function apiGet<T>(url: string): Promise<T> {
   return (responseJson.data ?? responseJson) as T;
 }
 
+function buildTrustHeaders(deviceToken: string, userToken: string, signed: PopHeaders): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    Authorization: `Bearer ${deviceToken}`,
+    'X-User-Authorization': `Bearer ${userToken}`,
+    ...signed,
+  };
+}
+
 /**
  * A rejected request must not be logged here: the command envelope
  * (runCommand) prints every error it catches exactly once, so logging in a
  * guard that propagates to it would double-print the message.
  */
 async function trustPost<T>(path: string, body: Record<string, unknown>, deviceToken: string): Promise<T> {
-  const userToken = await getUserToken();
+  let userToken = await getUserToken();
   const session = getSession();
-  if (!session?.privatePem || !session?.publicJwk) {
+  if (!session || !session.privatePem || !session.publicJwk) {
     throw new Error('No device PoP key registered — run `ipusnas register` first.');
   }
+  const { privatePem, publicJwk } = session;
   const bodyString = JSON.stringify(body);
   const bodyBytes = Buffer.from(bodyString);
+  const url = `${BASE_URL}${path}`;
 
-  function buildTrustHeaders(deviceToken: string, userToken: string, signed: PopHeaders): Record<string, string> {
-    return {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${deviceToken}`,
-      'X-User-Authorization': `Bearer ${userToken}`,
-      ...signed,
-    };
+  function post(
+    device: string,
+    user: string,
+    keys: { privatePem: string; publicJwk: JwkPublicKey } = { privatePem, publicJwk },
+  ): Promise<Response> {
+    const signed = popHeaders(keys.privatePem, keys.publicJwk, 'POST', path, bodyBytes);
+    return fetch(url, {
+      method: 'POST',
+      headers: buildTrustHeaders(device, user, signed),
+      body: bodyString,
+    });
   }
 
-  let headers = buildTrustHeaders(
-    deviceToken,
-    userToken,
-    popHeaders(session.privatePem, session.publicJwk, 'POST', path, bodyBytes),
-  );
-
-  const url = `${BASE}${path}`;
   logger.debug(`[API] POST ${url}`);
   let response: Response;
   try {
-    response = await fetch(url, { method: 'POST', headers, body: bodyString });
+    response = await post(deviceToken, userToken);
   } catch (error: unknown) {
     throw new Error(`Network error: ${(error as Error).message}`);
   }
 
   if (response.status === 401) {
-    logger.debug('[API] 401 on trust endpoint. Refreshing device token...');
-    const refreshed = await attestDevice(true);
-    // attestDevice(true) only rotates the PoP keypair when the refresh path is
-    // unavailable or fails — re-read the session and re-sign with the current keys.
-    const newSession = getSession();
-    if (!newSession?.privatePem || !newSession?.publicJwk) {
-      throw new Error('Device re-attestation did not produce a PoP key.');
+    // The trust endpoints return 401 for either an expired user token or an
+    // expired/revoked device token. Refresh the user token first, then the
+    // device token, and retry once after each.
+    logger.debug('[API] 401 on trust endpoint. Refreshing user token...');
+    const refreshedUser = await reLogin().catch(() => '');
+    if (refreshedUser) {
+      userToken = refreshedUser;
+      response = await post(deviceToken, userToken);
     }
-    headers = buildTrustHeaders(
-      refreshed,
-      userToken,
-      popHeaders(newSession.privatePem, newSession.publicJwk, 'POST', path, bodyBytes),
-    );
-    response = await fetch(url, { method: 'POST', headers, body: bodyString });
+
+    if (response.status === 401) {
+      logger.debug('[API] still 401. Refreshing device token...');
+      const refreshedDevice = await attestDevice(true);
+      const newSession = getSession();
+      if (!newSession?.privatePem || !newSession.publicJwk) {
+        throw new Error('Device re-attestation did not produce a PoP key.');
+      }
+      response = await post(refreshedDevice, userToken, {
+        privatePem: newSession.privatePem,
+        publicJwk: newSession.publicJwk,
+      });
+    }
   }
 
   if (!response.ok) {
@@ -220,16 +237,12 @@ export async function getSecureBorrowKey(
   bookId: string,
   deviceToken: string,
   borrowId = '',
-  epustakaId = '',
 ): Promise<AccessData> {
   return trustPost<AccessData>(
     EP.SECURE_KEY,
     {
-      book_id: bookId,
       borrow_id: borrowId || bookId,
       device_id: getSession()?.deviceId || '',
-      epustaka_id: epustakaId,
-      type: 'borrow',
     },
     deviceToken,
   );

@@ -13,6 +13,6 @@ describe('Book ID extraction', () => {
   });
 
   it('throws on input without a UUID', () => {
-    expect(() => extractBookId('not-a-book-id')).toThrow(/Invalid Book ID or URL/);
+    expect(() => extractBookId('not-a-book-id')).toThrow(/Invalid book ID or URL/);
   });
 });

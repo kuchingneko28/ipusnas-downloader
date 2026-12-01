@@ -9,8 +9,9 @@ A CLI tool to search, borrow, download, and decrypt books from the iPusnas (Nati
 
 - **Search & Borrow** — interactive catalog search with pagination; borrow, download, and return books.
 - **Auto-Decryption** — downloads and decrypts DRM-protected PDF (via qpdf) and EPUB from MDRM archives.
-- **PoP Registration** — registers the device PoP key automatically via ADB and a patched APK, or manually with `--token`/`--file`.
-- **Auto-Session** — transparent token refresh on expiry — no re-login mid-session.
+- **PoP Registration** — registers the device PoP key via Frida on the Play-signed 2.1.6 app (no repack).
+- **Frida Capture** — can capture a DRM key from a running app and download the book as a fallback.
+- **Auto-Session** — transparent attestation refresh for 7 days; no re-login mid-session.
 - **Interactive** — clack prompts, spinners, and a unified command flow.
 - **Doctor** — health check for your session and device registration.
 
@@ -18,7 +19,7 @@ A CLI tool to search, borrow, download, and decrypt books from the iPusnas (Nati
 
 - **Bun** — this project uses [Bun](https://bun.sh) as runtime and package manager.
 - **QPDF** — required for PDF decryption. The setup script auto-installs it for Linux x64 and Windows x64; on other platforms install `qpdf` yourself (or point to it via `QPDF_PATH`).
-- **Android device** — for automatic registration: a device with USB debugging enabled and the patched iPusnas APK installed (see below).
+- **Android device** — for registration and capture: a rooted device with USB debugging, `frida-server`, and the Play-signed iPusnas 2.1.6 app.
 
 ## Installation
 
@@ -47,36 +48,47 @@ A CLI tool to search, borrow, download, and decrypt books from the iPusnas (Nati
    ./bin/ipusnas doctor
    ```
 
-## Patched APK (for automatic registration)
+4. Optional developer check:
 
-Automatic PoP registration needs a patched iPusnas APK on your Android device.
+   ```bash
+   bun run check   # tsc --noEmit + bun test
+   ```
 
-Download it from [GitHub Releases](https://github.com/kuchingneko28/ipusnas-downloader/releases) — the `ipusnas-patcher-signed.zip` asset. Verify it against the checksum published in the release notes:
+## Frida setup (registration)
+
+Registration uses the **Play-signed** app (do not repack it — 2.1.6 enforces
+Play Integrity). Install `frida` on the host and run `frida-server` as root on
+the device:
 
 ```bash
-sha256sum ipusnas-patcher-signed.zip
-unzip ipusnas-patcher-signed.zip
-adb install-multiple base.apk split_config.arm64_v8a.apk split_config.in.apk split_config.xxhdpi.apk
+# host
+pip install frida-tools
+
+# device (as root)
+adb push frida-server /data/local/tmp/
+adb shell "su -c 'chmod 755 /data/local/tmp/frida-server'"
+adb shell "su -c 'nohup /data/local/tmp/frida-server -D >/data/local/tmp/frida.log 2>&1 &'"
 ```
 
-Or use **SAI (Split APKs Installer)** from Google Play — select all 4 `.apk` files.
-
-The patched app runs Play Integrity on demand: it fetches a nonce from the server, requests a token, then writes both to `/sdcard/Android/data/mam.reader.ipusnas/files/ipusnas_attestation.json` (and logs them under the `ATTEST_DEBUG` logcat tag). The CLI reads that file, falling back to a live logcat stream, and registers the PoP key.
+The CLI spawns the app, swaps the app's PoP key for a CLI-generated key, and
+lets the app perform Play Integrity normally. The resulting token is bound to
+the CLI key.
 
 ## Usage
 
-Run commands with `bun run start <command>` or the built binary `./bin/ipusnas <command>`. Add `--verbose` for debug logging.
+Run commands with `bun run start <command>` or the built binary `./bin/ipusnas <command>`. Add `--verbose` for debug output (including forwarded Frida logs).
 
 | Command | Description |
 | --- | --- |
 | `login [--email] [--password]` | Login to iPusnas |
-| `register [--token] [--nonce] [--file <path>] [--force]` | Register PoP device key |
+| `register [--force] [--timeout <s>]` | Register a PoP device key via Frida |
+| `capture [logfile]` | Capture a DRM key from Frida and download the book |
 | `search [query]` | Search catalog — pick an action from the results |
 | `shelf` | List borrowed books — select to download or return |
 | `borrow <id or URL>` | Borrow a book by ID or URL |
-| `download <id or URL>` | Download and decrypt a book by ID or URL |
+| `download <id or URL>` | Download and decrypt a borrowed book |
 | `return <id or URL>` | Return a borrowed book |
-| `doctor` | System health check |
+| `doctor` | Check session, attestation, and qpdf health |
 
 ### 1. Login
 
@@ -95,18 +107,27 @@ export IPUSNAS_PASSWORD="yourpassword"
 
 ### 2. Register (one-time, per device)
 
-With the device plugged in and USB debugging enabled:
+On the **Play-signed 2.1.6 app** (repacking breaks Play Integrity), registration
+runs through Frida:
 
 ```bash
-./bin/ipusnas register
+./bin/ipusnas register          # reuse a valid session when possible
+./bin/ipusnas register --force  # force a fresh attestation
 ```
 
-The CLI runs the patched app's attestation activity over ADB, captures the fresh token, and registers the PoP key. Re-run with `--force` to re-register, or pass a token manually:
+The CLI generates a P-256 keypair, spawns the untouched app under Frida, swaps
+the app's Android Keystore PoP key for the CLI key, and lets the app perform its
+normal Play Integrity attestation. The resulting access/refresh token is bound
+to the CLI key and saved to `config.json`; `attestDevice()` reuses and refreshes
+it automatically.
 
-```bash
-./bin/ipusnas register --token <integrity-token> --nonce <nonce>
-./bin/ipusnas register --file attestation.json   # {"integrity_token": "...", "nonce": "..."}
-```
+Requirements: `frida` + `frida-server` on the device, and the app installed.
+The `frida/` directory must be next to the source checkout or the compiled
+binary. No patched APK or `TriggerAttestActivity` is used.
+
+Session lifetime: the access token lasts **1 hour**; the refresh token lasts
+**7 days**. `attestDevice()` refreshes automatically. After 7 days, run
+`register --force` again.
 
 ### 3. Search & Download
 
@@ -131,13 +152,30 @@ If you already have the book URL or ID:
 ./bin/ipusnas return <book-id-or-url>
 ```
 
-### 6. Doctor
+### 6. Frida Capture (fallback)
+
+If registration is not possible, `capture` obtains the DRM key from the app
+itself and downloads the book host-side:
+
+```bash
+# Spawn the app under Frida, then open a borrowed book in the app
+./bin/ipusnas capture
+
+# Reuse a saved Frida log instead of spawning the app
+./bin/ipusnas capture /tmp/ipusnas-frida.log
+```
+
+It consumes the `[drm-capture]` line emitted by `frida/drm-logger.js`, decrypts
+the PP2 payload with the app's attestation JWT, downloads the `.mdrm`, and
+unlocks the PDF/EPUB. This path does not use the CLI's PoP session.
+
+### 7. Doctor
 
 ```bash
 ./bin/ipusnas doctor --verbose
 ```
 
-### 7. Custom QPDF Path (optional)
+### 8. Custom QPDF Path (optional)
 
 Point to your own `qpdf` binary instead of the bundled one:
 

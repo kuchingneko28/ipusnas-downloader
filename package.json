@@ -8,6 +8,7 @@
     "dev": "bun --watch src/index.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
+    "check": "bun run typecheck && bun test",
     "setup": "bun src/setup.ts",
     "build": "bun build src/index.ts --compile --outfile bin/ipusnas"
   },

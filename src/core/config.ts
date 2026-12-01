@@ -92,7 +92,9 @@ export function saveSession(updatedSession: SessionData) {
     email: updatedSession.email,
     password: updatedSession.password,
     device_private_key: updatedSession.privatePem,
-    device_public_key: updatedSession.publicJwk ? JSON.stringify(updatedSession.publicJwk) : existing.device_public_key,
+    device_public_key: updatedSession.publicJwk
+      ? JSON.stringify(updatedSession.publicJwk)
+      : existing.device_public_key,
     attestation_token: updatedSession.attestationToken,
     attestation_refresh_token: updatedSession.attestationRefreshToken,
     user: updatedSession.user,

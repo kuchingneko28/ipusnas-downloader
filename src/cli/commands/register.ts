@@ -1,81 +1,101 @@
-import { $ } from 'bun';
 import type { CAC } from 'cac';
-import { readFileSync } from 'node:fs';
-import { attestDevice, isJwtExpired, registerIntegrity } from '../../api/auth';
-import { getSession } from '../../core/config';
-import { logger, promptText, spinner } from '../ui';
+import { randomUUID } from 'node:crypto';
+import { unlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { attestDevice, isJwtExpired } from '../../api/auth';
+import { waitForAttestationSession } from '../../core/capture';
+import { getSession, saveSession } from '../../core/config';
+import { generateP256KeyPair } from '../../core/crypto';
+import { spawnFrida, stopFrida } from '../../core/frida';
+import { timeoutSeconds } from '../../utils/args';
+import { forwardFridaLine, logger, spinner, withSpinner, isVerbose } from '../ui';
 import { runCommand } from './run';
 
-const ATTEST_FILE = '/sdcard/Android/data/mam.reader.ipusnas/files/ipusnas_attestation.json';
-const PACKAGE_NAME = 'mam.reader.ipusnas';
-const ATTEST_ACTIVITY = 'mam.reader.ipusnas/mam.reader.ilibrary.attestation.TriggerAttestActivity';
+const PRIVATE_KEY_HEADER = /-----BEGIN [^-]+-----|-----END [^-]+-----/g;
 
-interface AttestationFile {
-  integrity_token?: string;
-  nonce?: string;
+function pemBodyToBase64(pem: string): string {
+  return pem.replace(PRIVATE_KEY_HEADER, '').replace(/\s+/g, '');
 }
 
-async function extractAdbAttestation(): Promise<{ token: string; nonce: string }> {
+/**
+ * Spawn the Play-signed app under Frida, swap its Android Keystore PoP key for
+ * a CLI-generated P-256 key, and let the app run its normal Play Integrity
+ * attestation. The server returns a token bound to the CLI key, saved here.
+ *
+ * No patched APK, TriggerAttestActivity, or manual borrow/read step is needed.
+ */
+async function registerWithKeySwap(timeoutMs: number): Promise<void> {
+  const { privatePem, publicJwk } = generateP256KeyPair();
+  const paramsPath = path.join(os.tmpdir(), `ipusnas-attest-${randomUUID()}.js`);
+  writeFileSync(
+    paramsPath,
+    `globalThis.IPUSNAS_PARAMS = ${JSON.stringify({
+      privateKeyDerB64: pemBodyToBase64(privatePem),
+      publicJwk: JSON.stringify(publicJwk),
+    })};\n`,
+    'utf-8',
+  );
+
+  let session: ReturnType<typeof spawnFrida>;
   try {
-    const devices = await $`adb devices`.text();
-    logger.debug(`[REGISTER] adb devices: ${devices.trim()}`);
-    if (!devices.includes('\tdevice')) return { token: '', nonce: '' };
-
-    // Stream logcat live in the background: `adb logcat -d` dumps miss the app's
-    // ATTEST_DEBUG lines on some devices (lines evicted from the buffer before the
-    // dump), while a live stream drains them in real time.
-    const logProc = Bun.spawn(['adb', 'logcat', '-s', 'ATTEST_DEBUG'], { stdout: 'pipe' });
-
-    // Delete the attestation file so we only accept a fresh nonce/token (nonce is single-use).
-    // .quiet(): suppress adb's own stdout (e.g. `Starting: Intent ...`) so it doesn't corrupt the spinner.
-    await $`adb shell rm -f ${ATTEST_FILE}`.quiet().catch(() => {});
-    await $`adb shell am force-stop ${PACKAGE_NAME}`.quiet();
-    await $`adb shell am start -n ${ATTEST_ACTIVITY}`.quiet();
-
-    // The patched app writes nonce+token to a JSON file on every successful
-    // attestation; poll for it (fast and reliable).
-    const deadline = Date.now() + 15000;
-    while (Date.now() < deadline) {
-      const json = await $`adb shell cat ${ATTEST_FILE}`.text().catch(() => '');
-      if (json) {
-        try {
-          const parsed = JSON.parse(json) as AttestationFile;
-          if (parsed.nonce && parsed.integrity_token) {
-            logProc.kill();
-            return { token: parsed.integrity_token, nonce: parsed.nonce };
-          }
-        } catch {
-          /* partial write, retry */
-        }
-      }
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
-
-    // Fallback: read the live logcat stream (covers the whole attestation window).
-    logProc.kill();
-    await logProc.exited.catch(() => {});
-    const log = await new Response(logProc.stdout).text();
-    const tokenMatch = log.match(/integrity_token:\s*([A-Za-z0-9_.\-]+)/);
-    const nonceMatch = log.match(/nonce:\s*([A-Za-z0-9_.\-]+)/);
-    if (tokenMatch && nonceMatch) {
-      logger.debug('[REGISTER] integrity token and nonce captured from logcat');
-      return { token: tokenMatch[1], nonce: nonceMatch[1] };
-    }
-    logger.debug('[REGISTER] token/nonce not found');
+    session = spawnFrida([paramsPath, 'ipusnas-unpin.js', 'attest-sign.js'], {
+      verbose: isVerbose(),
+    });
   } catch (error) {
-    logger.debug(`[REGISTER] ADB error: ${(error as Error).message}`);
+    unlinkSync(paramsPath);
+    throw error;
   }
-  return { token: '', nonce: '' };
+
+  try {
+    const attestation = await withSpinner(
+      'Spawning the app and attesting with the CLI PoP key...',
+      () =>
+        waitForAttestationSession(session.stdout, {
+          timeoutMs,
+          description: 'an attestation token',
+          onLine: forwardFridaLine,
+        }),
+      'Attestation captured',
+    );
+
+    const current = getSession() || { deviceId: '' };
+    saveSession({
+      ...current,
+      privatePem,
+      publicJwk,
+      attestationToken: attestation.access_token,
+      attestationRefreshToken: attestation.refresh_token,
+      deviceId: attestation.device_id || current.deviceId,
+    });
+    logger.success(`PoP key registered (Device: ${attestation.device_id || current.deviceId})`);
+  } catch (error: unknown) {
+    const stderr = await session.stderrText.catch(() => '');
+    const detail = stderr.trim() ? `\n${stderr.trim()}` : '';
+    throw new Error(`${(error as Error).message}${detail}`);
+  } finally {
+    await stopFrida(session);
+    try {
+      unlinkSync(paramsPath);
+    } catch {
+      /* best-effort cleanup */
+    }
+  }
 }
 
-async function registerCommand(integrityToken?: string, nonce?: string, force = false): Promise<void> {
+interface RegisterOptions {
+  force?: boolean;
+  timeout?: string;
+}
+
+async function registerCommand(options: RegisterOptions): Promise<void> {
   const existing = getSession();
-  if (!force && existing?.privatePem && existing.attestationToken && !isJwtExpired(existing.attestationToken)) {
+  if (!options.force && existing?.privatePem && existing.attestationToken && !isJwtExpired(existing.attestationToken)) {
     logger.success(`Already registered (Device: ${existing.deviceId})`);
     return;
   }
 
-  if (!force && existing?.privatePem && existing.attestationRefreshToken) {
+  if (!options.force && existing?.privatePem && existing.attestationRefreshToken) {
     const refreshSpinner = spinner();
     refreshSpinner.start('Refreshing expired attestation...');
     try {
@@ -84,55 +104,25 @@ async function registerCommand(integrityToken?: string, nonce?: string, force = 
       return;
     } catch (error: unknown) {
       refreshSpinner.stop(`Attestation refresh failed: ${(error as Error).message}`);
+      logger.info('Re-registering with Frida...');
     }
   }
 
-  if (!integrityToken || !nonce) {
-    const attSpinner = spinner();
-    attSpinner.start('Attesting on device...');
-    const adb = await extractAdbAttestation();
-    if (adb.token && adb.nonce) {
-      integrityToken = adb.token;
-      nonce = adb.nonce;
-      attSpinner.stop('Attestation captured from device.');
-    } else {
-      attSpinner.stop('No attestation found — enter token manually.');
-    }
-  }
-
-  if (!integrityToken) integrityToken = await promptText('Play Integrity token');
-  if (!nonce) nonce = await promptText('Play Integrity nonce');
-
-  const regSpinner = spinner();
-  regSpinner.start('Registering PoP key...');
-  try {
-    await registerIntegrity(integrityToken!, nonce!);
-    regSpinner.stop('PoP device key registered.');
-  } catch (error: unknown) {
-    regSpinner.stop('Registration failed.');
-    throw error;
-  }
+  await registerWithKeySwap(timeoutSeconds(options.timeout, 60) * 1000);
 }
 
 export function register(cli: CAC): void {
   cli
-    .command('register', 'Register PoP device key')
-    .option('--token <token>', 'Play Integrity token')
-    .option('--nonce <nonce>', 'Play Integrity nonce')
-    .option('--file <path>', 'JSON file containing integrity_token and nonce')
+    .command('register', 'Register a PoP device key via Frida')
+    .option('--timeout <seconds>', 'Frida attestation timeout', { default: '60' })
     .option('--force', 'Force re-registration even if already registered')
-    .action(async (options: Record<string, string>) => {
-      let integrityToken: string | undefined = options.token;
-      let nonce: string | undefined = options.nonce;
-      if (options.file) {
-        try {
-          const attestationFile = JSON.parse(readFileSync(options.file, 'utf8')) as AttestationFile;
-          integrityToken ||= attestationFile.integrity_token;
-          nonce ||= attestationFile.nonce;
-        } catch (error) {
-          throw new Error(`Could not read attestation file: ${(error as Error).message}`);
-        }
-      }
-      await runCommand('Register', false, () => registerCommand(integrityToken, nonce, !!options.force));
+    .example('ipusnas register --force')
+    .action(async (options: Record<string, string | boolean>) => {
+      await runCommand('Register', false, () =>
+        registerCommand({
+          force: Boolean(options.force),
+          timeout: typeof options.timeout === 'string' ? options.timeout : undefined,
+        }),
+      );
     });
 }

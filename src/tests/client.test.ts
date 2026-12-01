@@ -11,6 +11,7 @@ interface FakeSession {
   userToken?: string;
   privatePem?: string;
   publicJwk?: JwkPublicKey;
+  attestationToken?: string;
   attestationRefreshToken?: string;
   user?: { access_token: string; refresh_token?: string; id: string };
 }
@@ -129,7 +130,7 @@ describe('API client', () => {
     expect(headersOf(0)['X-User-Authorization']).toBe('Bearer tok1');
     expect(headersOf(0)['X-Device-Signature']).toBeTruthy();
     expect(headersOf(0)['X-Body-SHA256']).toMatch(/^[0-9a-f]{64}$/);
-    expect(JSON.parse(String(requests[0].init?.body)).book_id).toBe('book-1');
+    expect(JSON.parse(String(requests[0].init?.body)).borrow_id).toBe('book-1');
   });
 
   it('rejects when no device PoP key is registered', async () => {
@@ -140,26 +141,63 @@ describe('API client', () => {
     expect(requests).toHaveLength(0); // guard fires before any fetch
   });
 
-  it('re-attests the device on a trust 401 and retries with the new token', async () => {
+  it('refreshes an invalid user token before retrying a trust call', async () => {
     const { privatePem, publicJwk } = generateP256KeyPair();
-    session = { deviceId: 'd1', userToken: 'tok1', privatePem, publicJwk };
+    session = {
+      deviceId: 'd1',
+      userToken: 'old-user',
+      privatePem,
+      publicJwk,
+      attestationToken: 'device-token',
+      user: { access_token: 'old-user', refresh_token: 'user-refresh', id: 'u1' },
+    };
+    let keyCalls = 0;
+    route = (url) => {
+      if (url.includes('secure_borrowkey')) {
+        keyCalls += 1;
+        return keyCalls === 1
+          ? json({ code: 'Invalid User Token', status: 401, message: 'Authentication failed' }, 401)
+          : json({ data: { payload: 'PP2.x' } });
+      }
+      if (url.includes('/api/auth/refresh-token')) {
+        return json({ data: { access_token: 'new-user', refresh_token: 'user-refresh-2', id: 'u1' } });
+      }
+      return json({}, 500);
+    };
+
+    const access = await getSecureBorrowKey('book-1', 'device-token');
+    expect(access.payload).toBe('PP2.x');
+    expect(requests).toHaveLength(3); // key(401), user refresh, key(retry)
+    expect(headersOf(2).Authorization).toBe('Bearer device-token');
+    expect(headersOf(2)['X-User-Authorization']).toBe('Bearer new-user');
+  });
+
+  it('refreshes the device token on a trust 401 and retries', async () => {
+    const { privatePem, publicJwk } = generateP256KeyPair();
+    session = {
+      deviceId: 'd1',
+      userToken: 'tok1',
+      privatePem,
+      publicJwk,
+      attestationToken: 'old-device-token',
+      attestationRefreshToken: 'dr1',
+    };
     let keyCalls = 0;
     route = (url) => {
       if (url.includes('secure_borrowkey')) {
         keyCalls += 1;
         return keyCalls === 1 ? json({}, 401) : json({ data: { payload: 'PP2.x' } });
       }
-      if (url.includes('/trust/api/nonce')) return json({ nonce: 'nonce-1' });
-      if (url.includes('/trust/api/attest')) {
-        return json({ success: true, access_token: 'device-2', refresh_token: 'dr', device_id: 'd2' });
+      if (url.includes('/trust/api/token/refresh')) {
+        return json({ data: { access_token: 'device-2', refresh_token: 'dr2' } });
       }
       return json({}, 500);
     };
 
     const access = await getSecureBorrowKey('book-1', 'device-tok');
     expect(access.payload).toBe('PP2.x');
-    expect(requests).toHaveLength(4); // key(401), nonce, attest, key(retry)
-    expect(headersOf(3).Authorization).toBe('Bearer device-2');
+    expect(requests).toHaveLength(3); // key(401), refresh, key(retry)
+    expect(headersOf(2).Authorization).toBe('Bearer device-2');
   });
 
   it('throws on a non-OK search response', async () => {

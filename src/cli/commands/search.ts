@@ -13,22 +13,22 @@ type SelectValue = Book | '__next' | '__prev' | null;
 type ActionValue = 'borrow' | 'download' | 'return' | 'back' | null;
 
 async function searchCommand(query?: string): Promise<void> {
-  if (!query) {
-    query = await promptText('Search query');
-  }
-  if (!query) return;
+  const activeQuery = query || (await promptText('Search query'));
+  if (!activeQuery) return;
 
   let offset = 0;
   let results: Book[] = [];
   let hasMore = false;
 
   async function loadPage(): Promise<void> {
-    results = await withSpinner(`Searching "${query}"...`, () => searchBooks(query!, PAGE, offset));
+    results = await withSpinner(`Searching "${activeQuery}"...`, () =>
+      searchBooks(activeQuery, PAGE, offset),
+    );
     hasMore = results.length === PAGE;
   }
 
   await loadPage();
-  logger.debug(`[SEARCH] "${query}": ${results.length} results`);
+  logger.debug(`[SEARCH] "${activeQuery}": ${results.length} results`);
   if (!results.length) {
     logger.warn('No books found.');
     return;
@@ -39,7 +39,7 @@ async function searchCommand(query?: string): Promise<void> {
     const options: { value: SelectValue; label: string }[] = [
       ...results.map((book) => ({
         value: book as SelectValue,
-        label: `${book.book_title} — ${book.author_name}`,
+        label: `${book.book_title} — ${book.author_name || 'Unknown author'}`,
       })),
     ];
     if (hasMore) options.push({ value: '__next' as SelectValue, label: 'Next Page →' });
@@ -80,7 +80,10 @@ async function searchCommand(query?: string): Promise<void> {
 }
 
 export function register(cli: CAC): void {
-  cli.command('search [query]', 'Search catalog - select an action').action(async (query?: string) => {
-    await runCommand('Search', true, () => searchCommand(query));
-  });
+  cli
+    .command('search [query]', 'Search the catalog and choose an action')
+    .example('ipusnas search "prabowo"')
+    .action(async (query?: string) => {
+      await runCommand('Search', true, () => searchCommand(query));
+    });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { attestDevice, loginUser } from '../api/auth';
+import { loginUser } from '../api/auth';
 import { listShelf, searchBooks } from '../api/client';
 import { getSession } from '../core/config';
 
@@ -23,13 +23,11 @@ describe('Real API Integration', () => {
     expect(session?.userToken).toBeDefined();
   }, 30000);
 
-  it('attests device', async () => {
-    const token = await attestDevice();
-    expect(token.length).toBeGreaterThan(10);
-
+  it('has a registered device session', () => {
     const session = getSession();
-    expect(session?.attestationToken).toBe(token);
-  }, 30000);
+    expect(session?.privatePem).toBeDefined();
+    expect(session?.attestationToken).toBeDefined();
+  });
 
   it('searches', async () => {
     const books = await searchBooks('prabowo');
