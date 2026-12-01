@@ -4,9 +4,7 @@ import { formatBytes, formatRate } from '../ui/progress';
 
 describe('log redaction', () => {
   it('redacts bearer tokens', () => {
-    expect(redact('Authorization: Bearer abc.def-123')).toBe(
-      'Authorization: Bearer [redacted]',
-    );
+    expect(redact('Authorization: Bearer abc.def-123')).toBe('Authorization: Bearer [redacted]');
   });
 
   it('redacts JWTs and PP2 payloads', () => {

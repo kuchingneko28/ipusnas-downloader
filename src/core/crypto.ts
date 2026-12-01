@@ -189,7 +189,10 @@ export function popHeaders(
   const ts = Math.floor(Date.now() / 1000).toString();
   const nonce = randomBytes(8).toString('hex');
   const jti = crypto.randomUUID();
-  const sig = signPayloadEcdsa(privatePem, `${method.toUpperCase()}\n${path}\n${bodySha}\n${ts}\n${nonce}\n${jti}`);
+  const sig = signPayloadEcdsa(
+    privatePem,
+    `${method.toUpperCase()}\n${path}\n${bodySha}\n${ts}\n${nonce}\n${jti}`,
+  );
 
   return {
     'X-Device-Public-Key': JSON.stringify(publicJwk),

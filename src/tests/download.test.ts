@@ -66,6 +66,8 @@ afterEach(() => {
 
 afterAll(() => {
   fs.rmSync(outputDir, { recursive: true, force: true });
+  delete process.env.IPUSNAS_OUTPUT_DIR;
+  mock.restore();
 });
 
 function pdfZipResponse(): Response {

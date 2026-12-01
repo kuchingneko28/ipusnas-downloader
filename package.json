@@ -6,9 +6,11 @@
   "scripts": {
     "start": "bun src/index.ts",
     "dev": "bun --watch src/index.ts",
-    "test": "bun test",
+    "test": "bun test --isolate",
     "typecheck": "tsc --noEmit",
-    "check": "bun run typecheck && bun test",
+    "fmt": "bun fmt src",
+    "fmt:check": "bun fmt --check src",
+    "check": "bun run typecheck && bun run fmt:check && bun run test",
     "setup": "bun src/setup.ts",
     "build": "bun build src/index.ts --compile --outfile bin/ipusnas"
   },
@@ -20,6 +22,9 @@
   ],
   "author": "kuchingneko",
   "license": "MIT",
+  "engines": {
+    "bun": ">=1.4.0"
+  },
   "dependencies": {
     "@clack/prompts": "^1.7.0",
     "adm-zip": "^0.5.18",

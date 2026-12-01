@@ -126,10 +126,7 @@ function createLogger(scope?: string): Logger {
     kv(label, value) {
       if (getTerminal().quiet) return;
       if (getTerminal().mode === 'json') {
-        writeLine(
-          process.stderr,
-          JSON.stringify({ level: 'kv', label, value: redact(value) }),
-        );
+        writeLine(process.stderr, JSON.stringify({ level: 'kv', label, value: redact(value) }));
         return;
       }
       const terminal = getTerminal();

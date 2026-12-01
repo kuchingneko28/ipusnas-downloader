@@ -36,9 +36,7 @@ export function printShelfList(books: ShelfRow[]): void {
   const lines = books.map((book, index) => {
     const title = book.book_title || book.book_id || 'Untitled';
     const author = book.book_author ? ` — ${book.book_author}` : '';
-    const due = book.borrow_end_date
-      ? ` ${style.dim(`(returns ${book.borrow_end_date.slice(0, 10)})`)}`
-      : '';
+    const due = book.borrow_end_date ? ` ${style.dim(`(returns ${book.borrow_end_date.slice(0, 10)})`)}` : '';
     return `${style.dim(indent(index, books.length))} ${title}${author}${due}`;
   });
   process.stdout.write(lines.join('\n') + '\n');

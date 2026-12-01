@@ -1,14 +1,7 @@
 import type { CAC } from 'cac';
 import type { ShelfItem } from '../../api/types';
 import { listShelf } from '../../api/client';
-import {
-  isInteractive,
-  isJson,
-  logger,
-  printShelfList,
-  promptSelect,
-  withSpinner,
-} from '../../ui';
+import { isInteractive, isJson, logger, printShelfList, promptSelect, withSpinner } from '../../ui';
 import { runCommand } from './run';
 import { downloadCommand } from './download';
 import { returnCommand } from './return';

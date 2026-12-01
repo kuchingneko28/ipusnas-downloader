@@ -22,6 +22,23 @@ cli.example('ipusnas register --force');
 cli.help();
 cli.version(packageJson.version);
 
+interface GlobalOptions {
+  verbose?: boolean;
+  quiet?: boolean;
+  json?: boolean;
+  nonInteractive?: boolean;
+  output?: string;
+  folder?: boolean;
+  metadata?: boolean;
+  help?: boolean;
+  version?: boolean;
+}
+
+interface ParsedCli {
+  args: string[];
+  options: GlobalOptions;
+}
+
 /** Read `--flag value` or `--flag=value` before cac runs command actions. */
 function argvValue(flag: string): string | undefined {
   const equals = process.argv.find((arg) => arg.startsWith(`${flag}=`));
@@ -43,7 +60,7 @@ const outputDir = argvValue('--output');
 if (outputDir) process.env.IPUSNAS_OUTPUT_DIR = outputDir;
 
 try {
-  const parsed = cli.parse();
+  const parsed = cli.parse() as ParsedCli;
   if (parsed.options.verbose) setVerbose(true);
   if (parsed.options.quiet) setQuiet(true);
   if (parsed.options.json) configureTerminal({ mode: 'json' });

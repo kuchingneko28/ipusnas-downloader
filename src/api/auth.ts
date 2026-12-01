@@ -51,7 +51,9 @@ export async function attestDevice(force = false): Promise<string> {
     }
   }
 
-  throw new Error('Device attestation expired or missing — run `ipusnas register --force` to re-attest via Frida.');
+  throw new Error(
+    'Device attestation expired or missing — run `ipusnas register --force` to re-attest via Frida.',
+  );
 }
 
 // ─── Login ───────────────────────────────────────────────────────────────────

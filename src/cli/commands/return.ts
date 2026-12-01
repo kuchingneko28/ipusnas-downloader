@@ -21,8 +21,7 @@ export async function returnCommand(borrowId?: string, title?: string): Promise<
   const shelf = await withSpinner('Checking shelf...', () => listShelf());
   const shelfEntry = shelf.find(
     (entry) =>
-      (bookOrBorrowId !== null &&
-        (entry.id === bookOrBorrowId || entry.book_id === bookOrBorrowId)) ||
+      (bookOrBorrowId !== null && (entry.id === bookOrBorrowId || entry.book_id === bookOrBorrowId)) ||
       (entry.book_title || '').trim().toLowerCase() === normalizedTitle,
   );
   if (!shelfEntry) {

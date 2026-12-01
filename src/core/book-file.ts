@@ -8,12 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { formatBytes, formatRate, logger, spinner } from '../ui';
-import {
-  getDownloadsDir,
-  sanitizeFilename,
-  useFolderLayout,
-  useMetadataSidecar,
-} from '../utils/paths';
+import { getDownloadsDir, sanitizeFilename, useFolderLayout, useMetadataSidecar } from '../utils/paths';
 import { decryptPdf } from '../utils/qpdf';
 
 const log = logger.scope('download');
@@ -105,10 +100,7 @@ function candidatePaths(base: string, extension: string): string[] {
     : [path.join(root, `${base}.${extension}`), path.join(root, base, `${base}_decrypted.${extension}`)];
 }
 
-function findExistingBook(
-  info: BookOutputInfo,
-  extensions: string[],
-): { path: string; base: string } | null {
+function findExistingBook(info: BookOutputInfo, extensions: string[]): { path: string; base: string } | null {
   const base = resolveBaseName(info);
   const root = getDownloadsDir();
 
@@ -198,9 +190,7 @@ async function downloadToFile(
       const elapsed = Math.max((now - startedAt) / 1000, 0.001);
       const rate = formatRate(downloaded / elapsed);
       const percent = total ? ` (${Math.floor((downloaded / total) * 100)}%)` : '';
-      const size = total
-        ? `${formatBytes(downloaded)} / ${formatBytes(total)}`
-        : formatBytes(downloaded);
+      const size = total ? `${formatBytes(downloaded)} / ${formatBytes(total)}` : formatBytes(downloaded);
       onProgress(`${size}${percent} · ${rate}`);
     }
     await writer.end();

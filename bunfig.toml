@@ -1,0 +1,4 @@
+[fmt]
+printWidth = 110
+singleQuote = true
+semi = true

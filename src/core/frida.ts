@@ -48,9 +48,7 @@ export function spawnFrida(scriptNames: string[], options: SpawnFridaOptions = {
   }
 
   const directory = findScriptsDirectory();
-  const scriptPaths = scriptNames.map((name) =>
-    path.isAbsolute(name) ? name : path.join(directory, name),
-  );
+  const scriptPaths = scriptNames.map((name) => (path.isAbsolute(name) ? name : path.join(directory, name)));
   for (const scriptPath of scriptPaths) {
     if (!fs.existsSync(scriptPath)) throw new Error(`Missing Frida script: ${scriptPath}`);
   }
@@ -58,7 +56,11 @@ export function spawnFrida(scriptNames: string[], options: SpawnFridaOptions = {
   // Frida's CLI does not expose the `parameters` global to -l scripts, so pass
   // CLI flags through a tiny prelude script.
   const preludePath = path.join(os.tmpdir(), `ipusnas-frida-prelude-${randomUUID()}.js`);
-  fs.writeFileSync(preludePath, `globalThis.IPUSNAS_VERBOSE = ${options.verbose ? 'true' : 'false'};\n`, 'utf-8');
+  fs.writeFileSync(
+    preludePath,
+    `globalThis.IPUSNAS_VERBOSE = ${options.verbose ? 'true' : 'false'};\n`,
+    'utf-8',
+  );
 
   const args = [frida, '-U', '-f', APP_PACKAGE, '-l', preludePath];
   for (const scriptPath of scriptPaths) args.push('-l', scriptPath);

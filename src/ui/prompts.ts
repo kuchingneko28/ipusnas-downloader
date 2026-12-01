@@ -28,10 +28,7 @@ export async function promptPassword(message: string): Promise<string> {
   return ensureValue(await clack.password({ message }));
 }
 
-export async function promptSelect<Value>(
-  message: string,
-  options: clack.Option<Value>[],
-): Promise<Value> {
+export async function promptSelect<Value>(message: string, options: clack.Option<Value>[]): Promise<Value> {
   requireInteractive('This prompt');
   return ensureValue(await clack.select({ message, options }));
 }

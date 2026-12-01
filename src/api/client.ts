@@ -107,7 +107,11 @@ async function apiGet<T>(url: string): Promise<T> {
   return (responseJson.data ?? responseJson) as T;
 }
 
-function buildTrustHeaders(deviceToken: string, userToken: string, signed: PopHeaders): Record<string, string> {
+function buildTrustHeaders(
+  deviceToken: string,
+  userToken: string,
+  signed: PopHeaders,
+): Record<string, string> {
   return {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -221,14 +225,16 @@ export async function borrowBook(bookId: string): Promise<void> {
   const session = getSession();
   if (!session?.user) throw new Error('User not logged in');
 
-  const [detail, epustaka, profile] = await Promise.all([getBookDetail(bookId), getEpustaka(bookId), getProfile()]);
+  const [detail, epustaka, profile] = await Promise.all([
+    getBookDetail(bookId),
+    getEpustaka(bookId),
+    getProfile(),
+  ]);
 
   if (!epustaka) throw new Error('No epustaka found for this book.');
 
   const deviceToken = await attestDevice();
-  const orgId = String(
-    detail.catalog_info?.organization_id || epustaka.organization_id || DEFAULT_ORG_ID,
-  );
+  const orgId = String(detail.catalog_info?.organization_id || epustaka.organization_id || DEFAULT_ORG_ID);
 
   const credential = encryptPp2Borrow(
     {

@@ -48,6 +48,7 @@ beforeAll(() => {
 
 afterAll(() => {
   global.fetch = originalFetch;
+  mock.restore();
 });
 
 beforeEach(() => {
@@ -262,7 +263,8 @@ describe('API client', () => {
 
   it('returns a book with PUT and borrow_book_id', async () => {
     session = { deviceId: 'd1', userToken: 'tok1' };
-    route = (url) => (url.includes('/api/webhook/book-return') ? json({ data: { message: 'ok' } }) : json({}, 500));
+    route = (url) =>
+      url.includes('/api/webhook/book-return') ? json({ data: { message: 'ok' } }) : json({}, 500);
 
     await returnBook('borrow-1');
 

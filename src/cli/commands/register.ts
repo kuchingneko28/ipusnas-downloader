@@ -1,6 +1,6 @@
 import type { CAC } from 'cac';
 import { randomUUID } from 'node:crypto';
-import { unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { attestDevice, isJwtExpired } from '../../api/auth';
@@ -36,8 +36,9 @@ async function registerWithKeySwap(timeoutMs: number): Promise<void> {
       timeoutMs,
       baseUrl: `${BASE_URL}/trust/`,
     })};\n`,
-    'utf-8',
+    { encoding: 'utf-8', mode: 0o600 },
   );
+  if (process.platform !== 'win32') chmodSync(paramsPath, 0o600);
 
   let session: ReturnType<typeof spawnFrida>;
   try {
@@ -97,7 +98,12 @@ export interface RegisterResult {
 
 async function registerCommand(options: RegisterOptions): Promise<RegisterResult> {
   const existing = getSession();
-  if (!options.force && existing?.privatePem && existing.attestationToken && !isJwtExpired(existing.attestationToken)) {
+  if (
+    !options.force &&
+    existing?.privatePem &&
+    existing.attestationToken &&
+    !isJwtExpired(existing.attestationToken)
+  ) {
     logger.success(`Already registered (Device: ${existing.deviceId})`);
     return { deviceId: existing.deviceId, status: 'already-registered' };
   }
@@ -132,12 +138,7 @@ export function register(cli: CAC): void {
     .option('--timeout <seconds>', 'Frida attestation timeout', { default: '60' })
     .option('--force', 'Force re-registration even if already registered')
     .example('ipusnas register --force')
-    .action(async (options: Record<string, string | boolean>) => {
-      await runCommand('Register', false, () =>
-        registerCommand({
-          force: Boolean(options.force),
-          timeout: typeof options.timeout === 'string' ? options.timeout : undefined,
-        }),
-      );
+    .action(async (options: RegisterOptions) => {
+      await runCommand('Register', false, () => registerCommand(options));
     });
 }

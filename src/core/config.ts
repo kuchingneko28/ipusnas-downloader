@@ -3,12 +3,7 @@ import path from 'node:path';
 import { logger } from '../ui';
 import { maskEmail } from '../utils/format';
 import { expandHome } from '../utils/paths';
-import {
-  mergeConfig,
-  writePrivateFile,
-  type ConfigFile,
-  type SessionData,
-} from './config-file';
+import { mergeConfig, writePrivateFile, type ConfigFile, type SessionData } from './config-file';
 
 export type { ConfigFile, SessionData } from './config-file';
 
@@ -16,7 +11,9 @@ let cache: SessionData | null = null;
 // Config lives next to the working directory by default, but a compiled binary
 // (bin/ipusnas) can be run from anywhere — an env override keeps the session
 // in a stable, predictable place when desired.
-const configPath = path.resolve(expandHome(process.env.IPUSNAS_CONFIG || path.join(process.cwd(), 'config.json')));
+const configPath = path.resolve(
+  expandHome(process.env.IPUSNAS_CONFIG || path.join(process.cwd(), 'config.json')),
+);
 const log = logger.scope('config');
 
 export function getConfigPath(): string {

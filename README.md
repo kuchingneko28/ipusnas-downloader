@@ -16,7 +16,7 @@ A CLI tool to search, borrow, download, and decrypt books from the iPusnas (Nati
 
 ## Prerequisites
 
-- **Bun** — this project uses [Bun](https://bun.sh) as runtime and package manager.
+- **Bun** — this project uses [Bun](https://bun.sh) as runtime and package manager (1.4+ for `bun fmt`).
 - **QPDF** — required for PDF decryption. The setup script auto-installs it for Linux x64 and Windows x64; on other platforms install `qpdf` yourself (or point to it via `QPDF_PATH`).
 - **Android device** — for registration: a rooted device with USB debugging, `frida-server`, and the Play-signed iPusnas 2.1.6 app.
 
@@ -50,13 +50,14 @@ A CLI tool to search, borrow, download, and decrypt books from the iPusnas (Nati
 4. Optional developer check:
 
    ```bash
-   bun run check   # tsc --noEmit + hermetic tests
+   bun run fmt        # format src with bun fmt
+   bun run check      # tsc + fmt check + isolated tests
    ```
 
    The real-API integration test is opt-in:
 
    ```bash
-   IPUSNAS_INTEGRATION=1 bun test src/tests/integration.test.ts
+   IPUSNAS_INTEGRATION=1 bun test --isolate src/tests/integration.test.ts
    ```
 
 ## Frida setup (registration)

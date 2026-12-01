@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { generateP256KeyPair, type JwkPublicKey } from '../core/crypto';
+import { generateP256KeyPair } from '../core/crypto';
 import type { SessionData } from '../core/config';
 
 let saved: SessionData | null = null;
@@ -38,6 +38,7 @@ describe('attestation refresh', () => {
 
   afterAll(() => {
     global.fetch = originalFetch;
+    mock.restore();
   });
 
   beforeEach(() => {
