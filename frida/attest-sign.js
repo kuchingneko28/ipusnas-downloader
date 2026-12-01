@@ -57,6 +57,13 @@ whenJavaReady(function () {
             return;
         }
 
+        const timeoutMs = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 60000;
+        const maxAttempts = Math.max(1, Math.ceil(timeoutMs / 500));
+        const trustBaseUrl = typeof params.baseUrl === 'string' && params.baseUrl
+            ? params.baseUrl
+            : 'https://backend-ipusnas.perpusnas.go.id/trust/';
+        debug('timeoutMs=' + timeoutMs + ' trust=' + trustBaseUrl);
+
         const Base64 = Java.use('android.util.Base64');
         const KeyFactory = Java.use('java.security.KeyFactory');
         const PKCS8EncodedKeySpec = Java.use('java.security.spec.PKCS8EncodedKeySpec');
@@ -123,19 +130,26 @@ whenJavaReady(function () {
             } catch (error) {
                 debug('preference poll attempt=' + attempts + ' error=' + error.message);
             }
-            if (attempts > 120) {
+            if (attempts > maxAttempts) {
                 clearInterval(poll);
                 log('attestation token timeout');
             }
         }, 500);
 
+        let triggerAttempts = 0;
         const trigger = setInterval(function () {
+            triggerAttempts += 1;
+            if (triggerAttempts > maxAttempts) {
+                clearInterval(trigger);
+                log('app did not become ready before timeout');
+                return;
+            }
             try {
                 const application = Java.use('android.app.ActivityThread').currentApplication();
                 if (application === null) return;
                 clearInterval(trigger);
                 const Repository = Java.use('mam.reader.ilibrary.core.api.DeviceAttestationRepository');
-                const repository = Repository.$new('https://backend-ipusnas.perpusnas.go.id/trust/');
+                const repository = Repository.$new(trustBaseUrl);
                 const ViewModel = Java.use('mam.reader.ilibrary.attestation.DeviceAttestationViewModel');
                 const viewModel = ViewModel.$new(repository, application);
                 log('triggering attestation');

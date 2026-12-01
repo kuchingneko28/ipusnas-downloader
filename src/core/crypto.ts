@@ -1,5 +1,11 @@
 /**
- * iPusnas DRM — PP2 JWE + ECDSA P-256 PoP
+ * iPusnas DRM — PP2 JWE + ECDSA P-256 PoP.
+ *
+ * Current consumers:
+ *  - `encryptPp2Borrow`  → `/trust/api/access` (borrow credential)
+ *  - `decryptDrmPassword` → `secure_borrowkey` payload (download)
+ *  - `popHeaders`        → all `/trust/*` requests and attestation refresh
+ *  - `generateP256KeyPair` → `register` (Frida key swap)
  */
 
 import {
@@ -35,16 +41,12 @@ interface Pp2Payload {
   reencrypted_zip_password: string;
   password?: string;
   file_url: string;
-  catalog_id?: string;
-  file_extension?: string;
 }
 
 interface DrmResult {
   urlFile: string;
   zipPassword: string;
   pdfPassword: string;
-  catalogId?: string;
-  fileExtension?: string;
 }
 
 interface P256KeyPair {
@@ -131,8 +133,6 @@ export function decryptDrmPassword(accessData: AccessData, jwt: string): DrmResu
       urlFile,
       zipPassword,
       pdfPassword,
-      catalogId: typeof decrypted.catalog_id === 'string' ? decrypted.catalog_id : undefined,
-      fileExtension: typeof decrypted.file_extension === 'string' ? decrypted.file_extension : undefined,
     };
   }
 

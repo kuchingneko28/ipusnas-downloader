@@ -4,6 +4,7 @@ import { unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { attestDevice, isJwtExpired } from '../../api/auth';
+import { BASE_URL } from '../../api/constants';
 import { waitForAttestationSession } from '../../core/attestation-session';
 import { getSession, saveSession } from '../../core/config';
 import { generateP256KeyPair } from '../../core/crypto';
@@ -32,6 +33,8 @@ async function registerWithKeySwap(timeoutMs: number): Promise<void> {
     `globalThis.IPUSNAS_PARAMS = ${JSON.stringify({
       privateKeyDerB64: pemBodyToBase64(privatePem),
       publicJwk: JSON.stringify(publicJwk),
+      timeoutMs,
+      baseUrl: `${BASE_URL}/trust/`,
     })};\n`,
     'utf-8',
   );
@@ -115,6 +118,9 @@ async function registerCommand(options: RegisterOptions): Promise<RegisterResult
   }
 
   const seconds = Number(options.timeout);
+  if (options.timeout !== undefined && (!Number.isFinite(seconds) || seconds <= 0)) {
+    logger.warn(`Invalid --timeout "${options.timeout}", using 60s.`);
+  }
   const timeoutMs = (Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000;
   await registerWithKeySwap(timeoutMs);
   return { deviceId: getSession()?.deviceId || '', status: 'registered' };

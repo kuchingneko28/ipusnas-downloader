@@ -92,16 +92,14 @@ describe('decryptDrmPassword', () => {
       reencrypted_zip_password: reencrypt(tempKey, 'zip-secret'),
       reencrypted_pdf_password: reencrypt(tempKey, 'pdf-secret'),
       file_url: 'https://cdn/book.zip',
-      catalog_id: 'catalog-1',
-      file_extension: 'pdf',
     };
 
     const result = decryptDrmPassword({ payload: pp2Envelope(payload, 'jwt') }, 'jwt');
-    expect(result.urlFile).toBe('https://cdn/book.zip');
-    expect(result.zipPassword).toBe('zip-secret');
-    expect(result.pdfPassword).toBe('pdf-secret');
-    expect(result.catalogId).toBe('catalog-1');
-    expect(result.fileExtension).toBe('pdf');
+    expect(result).toEqual({
+      urlFile: 'https://cdn/book.zip',
+      zipPassword: 'zip-secret',
+      pdfPassword: 'pdf-secret',
+    });
   });
 
   it('falls back to the raw password for non-PP2 payloads', () => {
