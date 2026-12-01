@@ -1,12 +1,21 @@
 import type { CAC } from 'cac';
 import { loginUser } from '../../api/auth';
-import { promptPassword, promptText, withSpinner } from '../ui';
+import { promptPassword, promptText, withSpinner } from '../../ui';
 import { runCommand } from './run';
 
-export async function loginCommand(email?: string, password?: string): Promise<void> {
+export interface LoginResult {
+  email: string;
+  user: { id: string; name?: string; email?: string };
+}
+
+export async function loginCommand(email?: string, password?: string): Promise<LoginResult> {
   const resolvedEmail = email || (await promptText('Email'));
   const resolvedPassword = password || (await promptPassword('Password'));
-  await withSpinner('Logging in...', () => loginUser(resolvedEmail, resolvedPassword), 'Logged in');
+  const user = await withSpinner('Logging in...', () => loginUser(resolvedEmail, resolvedPassword), 'Logged in');
+  return {
+    email: resolvedEmail,
+    user: { id: user.id, name: user.name, email: user.email },
+  };
 }
 
 export function register(cli: CAC): void {

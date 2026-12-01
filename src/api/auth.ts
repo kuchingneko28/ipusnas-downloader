@@ -8,7 +8,7 @@
 import { refreshAttestation, isJwtExpired } from '../core/attestation';
 import { getSession, saveSession, type SessionData } from '../core/config';
 import { maskEmail } from '../utils/format';
-import { logger } from '../cli/ui';
+import { logger } from '../ui';
 import { BASE_URL } from './constants';
 import type { LoginData, LoginResponse } from './types';
 

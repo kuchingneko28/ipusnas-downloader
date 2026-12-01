@@ -4,10 +4,22 @@ import { isJwtExpired, jwtExpiresAt } from '../../api/auth';
 import { getConfigPath, getSession } from '../../core/config';
 import { maskEmail } from '../../utils/format';
 import { findQpdf, isQpdfAvailable } from '../../utils/qpdf';
-import { AppError, logger } from '../ui';
+import { AppError, isJson, logger } from '../../ui';
 import { runCommand } from './run';
 
 const log = logger.scope('doctor');
+
+export interface DoctorCheck {
+  name: string;
+  status: 'ok' | 'warn' | 'missing';
+  detail: string;
+}
+
+export interface DoctorResult {
+  healthy: boolean;
+  configPath: string;
+  checks: DoctorCheck[];
+}
 
 function describeToken(token: string | undefined, canRefresh: boolean): { label: string; healthy: boolean } {
   if (!token) return { label: 'Missing (run `ipusnas register`)', healthy: false };
@@ -30,7 +42,7 @@ function describeConfigFile(configPath: string): string {
   return openToOthers ? `${configPath} (mode ${mode.toString(8)} — chmod 600 recommended)` : configPath;
 }
 
-async function doctorCommand(): Promise<boolean> {
+async function doctorCommand(): Promise<DoctorResult> {
   const session = getSession();
   const hasKey = !!session?.privatePem && !!session?.publicJwk;
   const token = describeToken(session?.attestationToken, !!session?.attestationRefreshToken);
@@ -39,35 +51,78 @@ async function doctorCommand(): Promise<boolean> {
   const qpdfPath = findQpdf();
   const frida = Bun.which('frida');
   const configPath = getConfigPath();
+  const configDetail = describeConfigFile(configPath);
+  const configStatus = configDetail.includes('not created')
+    ? 'missing'
+    : configDetail.includes('chmod 600')
+      ? 'warn'
+      : 'ok';
+  const attestationStatus = !token.healthy
+    ? 'missing'
+    : isJwtExpired(session?.attestationToken || '')
+      ? 'warn'
+      : 'ok';
 
-  logger.step('System');
-  logger.kv('Config', describeConfigFile(configPath));
-  logger.kv('Device PoP key', hasKey ? `OK (${session?.deviceId || 'unknown'})` : 'Missing (run `ipusnas register`)');
-  logger.kv('Attestation', token.label);
-  logger.kv('User session', hasUser ? `OK (${maskEmail(session?.email)})` : 'Missing (run `ipusnas login`)');
-  logger.kv('QPDF', qpdfOk ? `OK (${qpdfPath})` : `Missing (${qpdfPath})`);
-  logger.kv('Frida CLI', frida ? `OK (${frida})` : 'Missing (only needed for `register`)');
+  const checks: DoctorCheck[] = [
+    { name: 'Config', status: configStatus, detail: configDetail },
+    {
+      name: 'Device PoP key',
+      status: hasKey ? 'ok' : 'missing',
+      detail: hasKey ? `OK (${session?.deviceId || 'unknown'})` : 'Missing (run `ipusnas register`)',
+    },
+    { name: 'Attestation', status: attestationStatus, detail: token.label },
+    {
+      name: 'User session',
+      status: hasUser ? 'ok' : 'missing',
+      detail: hasUser ? `OK (${maskEmail(session?.email)})` : 'Missing (run `ipusnas login`)',
+    },
+    {
+      name: 'QPDF',
+      status: qpdfOk ? 'ok' : 'missing',
+      detail: qpdfOk ? `OK (${qpdfPath})` : `Missing (${qpdfPath})`,
+    },
+    {
+      name: 'Frida CLI',
+      status: frida ? 'ok' : 'warn',
+      detail: frida ? `OK (${frida})` : 'Missing (only needed for `register`)',
+    },
+  ];
+
+  if (!isJson()) {
+    logger.step('System');
+    for (const check of checks) logger.kv(check.name, check.detail);
+  }
 
   if (session) {
     log.debug(`attestation refresh: ${session.attestationRefreshToken ? 'present' : 'none'}`);
     log.debug(`client key: ${session.privatePem ? 'present' : 'none'}`);
   }
 
-  return hasKey && hasUser && qpdfOk && token.healthy;
+  return {
+    healthy: hasKey && hasUser && qpdfOk && token.healthy,
+    configPath,
+    checks,
+  };
 }
 
 export function register(cli: CAC): void {
   cli
     .command('doctor', 'Check session, attestation, and qpdf health')
     .example('ipusnas doctor --verbose')
+    .example('ipusnas doctor --json')
     .action(async () => {
       await runCommand('Doctor', false, async () => {
-        const healthy = await doctorCommand();
-        if (!healthy) {
+        const result = await doctorCommand();
+        if (!result.healthy) {
+          if (isJson()) {
+            process.exitCode = 1;
+            return result;
+          }
           throw new AppError('Doctor found problems.', {
             hint: 'Fix the items marked Missing or Expired above.',
           });
         }
+        return result;
       });
     });
 }

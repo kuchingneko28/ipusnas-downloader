@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { formatBytes, formatRate, logger, spinner } from '../cli/ui';
+import { formatBytes, formatRate, logger, spinner } from '../ui';
 import { getDownloadsDir, sanitizeFilename } from '../utils/paths';
 import { decryptPdf } from '../utils/qpdf';
 

@@ -2,7 +2,6 @@
  * Public UI surface.
  *
  * Keep this file as the single import point for commands and core modules.
- * `src/cli/ui.ts` re-exports it for backwards compatibility.
  */
 
 import * as clack from '@clack/prompts';

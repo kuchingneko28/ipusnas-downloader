@@ -5,12 +5,19 @@ import { downloadAndDecryptBook } from '../../core/book-file';
 import { decryptDrmPassword } from '../../core/crypto';
 import { getSession } from '../../core/config';
 import { extractBookId } from '../../utils/book-id';
-import { logger, promptText, withSpinner } from '../ui';
+import { logger, promptText, withSpinner } from '../../ui';
 import { runCommand } from './run';
 
 const log = logger.scope('download');
 
-export async function downloadCommand(bookId?: string, title?: string): Promise<void> {
+export interface DownloadResult {
+  bookId: string;
+  title: string;
+  status: 'downloaded' | 'already-downloaded' | 'not-borrowed';
+  path?: string;
+}
+
+export async function downloadCommand(bookId?: string, title?: string): Promise<DownloadResult> {
   const id = bookId || extractBookId(await promptText('Book ID or URL'));
   let resolvedTitle = title || id;
 
@@ -21,7 +28,7 @@ export async function downloadCommand(bookId?: string, title?: string): Promise<
   const shelfBook = shelf.find((entry) => entry.book_id === id || entry.id === id);
   if (!shelfBook) {
     logger.info('Book not borrowed yet — use Borrow first.');
-    return;
+    return { bookId: id, title: resolvedTitle, status: 'not-borrowed' };
   }
   const borrowId = shelfBook.id || id;
   if (shelfBook.book_title) resolvedTitle = shelfBook.book_title;
@@ -36,6 +43,12 @@ export async function downloadCommand(bookId?: string, title?: string): Promise<
   const { urlFile, zipPassword, pdfPassword } = decryptDrmPassword(accessData, attestToken);
   const artifact = await downloadAndDecryptBook(urlFile, zipPassword, pdfPassword, resolvedTitle);
   if (!artifact.reused) logger.success(`Saved: ${artifact.path}`);
+  return {
+    bookId: id,
+    title: resolvedTitle,
+    status: artifact.reused ? 'already-downloaded' : 'downloaded',
+    path: artifact.path,
+  };
 }
 
 export function register(cli: CAC): void {

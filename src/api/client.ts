@@ -7,7 +7,7 @@ import { getSession, saveSession } from '../core/config';
 import { attestDevice, loginUser, HEADERS } from './auth';
 import { BASE_URL } from './constants';
 import { extractApiError, extractApiErrorText } from './errors';
-import { logger } from '../cli/ui';
+import { logger } from '../ui';
 import type { AccessData, Book, BookDetail, Epustaka, LoginData, Profile, ShelfItem } from './types';
 
 // ─── Endpoints ───────────────────────────────────────────────────────────────

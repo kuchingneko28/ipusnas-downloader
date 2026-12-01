@@ -11,12 +11,14 @@ function indent(index: number, total: number): string {
 export interface BookRow {
   book_title: string;
   author_name?: string;
+  borrowed?: boolean;
 }
 
 export function printBookList(books: BookRow[]): void {
   const lines = books.map((book, index) => {
     const author = book.author_name ? ` — ${book.author_name}` : '';
-    return `${indent(index, books.length)} ${book.book_title}${author}`;
+    const borrowed = book.borrowed ? ' [borrowed]' : '';
+    return `${indent(index, books.length)} ${book.book_title}${author}${borrowed}`;
   });
   process.stdout.write(lines.join('\n') + '\n');
 }

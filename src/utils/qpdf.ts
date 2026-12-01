@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { logger } from '../cli/ui';
+import { logger } from '../ui';
 
 const log = logger.scope('qpdf');
 

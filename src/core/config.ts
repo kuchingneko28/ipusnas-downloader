@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { LoginData } from '../api/types';
 import type { JwkPublicKey } from './crypto';
-import { logger } from '../cli/ui';
+import { logger } from '../ui';
 import { maskEmail } from '../utils/format';
 
 export interface SessionData {

@@ -8,8 +8,7 @@ import { waitForAttestationSession } from '../../core/attestation-session';
 import { getSession, saveSession } from '../../core/config';
 import { generateP256KeyPair } from '../../core/crypto';
 import { spawnFrida, stopFrida } from '../../core/frida';
-import { timeoutSeconds } from '../../utils/args';
-import { forwardFridaLine, logger, spinner, withSpinner, isVerbose } from '../ui';
+import { forwardFridaLine, logger, spinner, withSpinner, isVerbose } from '../../ui';
 import { runCommand } from './run';
 
 const PRIVATE_KEY_HEADER = /-----BEGIN [^-]+-----|-----END [^-]+-----/g;
@@ -88,11 +87,16 @@ interface RegisterOptions {
   timeout?: string;
 }
 
-async function registerCommand(options: RegisterOptions): Promise<void> {
+export interface RegisterResult {
+  deviceId: string;
+  status: 'already-registered' | 'refreshed' | 'registered';
+}
+
+async function registerCommand(options: RegisterOptions): Promise<RegisterResult> {
   const existing = getSession();
   if (!options.force && existing?.privatePem && existing.attestationToken && !isJwtExpired(existing.attestationToken)) {
     logger.success(`Already registered (Device: ${existing.deviceId})`);
-    return;
+    return { deviceId: existing.deviceId, status: 'already-registered' };
   }
 
   if (!options.force && existing?.privatePem && existing.attestationRefreshToken) {
@@ -100,8 +104,9 @@ async function registerCommand(options: RegisterOptions): Promise<void> {
     refreshSpinner.start('Refreshing expired attestation...');
     try {
       await attestDevice();
-      refreshSpinner.stop(`Registration refreshed (Device: ${getSession()?.deviceId})`);
-      return;
+      const deviceId = getSession()?.deviceId || '';
+      refreshSpinner.stop(`Registration refreshed (Device: ${deviceId})`);
+      return { deviceId, status: 'refreshed' };
     } catch (error: unknown) {
       refreshSpinner.stop();
       logger.warn(`Attestation refresh failed: ${(error as Error).message}`);
@@ -109,7 +114,10 @@ async function registerCommand(options: RegisterOptions): Promise<void> {
     }
   }
 
-  await registerWithKeySwap(timeoutSeconds(options.timeout, 60) * 1000);
+  const seconds = Number(options.timeout);
+  const timeoutMs = (Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000;
+  await registerWithKeySwap(timeoutMs);
+  return { deviceId: getSession()?.deviceId || '', status: 'registered' };
 }
 
 export function register(cli: CAC): void {

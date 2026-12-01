@@ -75,7 +75,17 @@ the CLI key.
 
 ## Usage
 
-Run commands with `bun run start <command>` or the built binary `./bin/ipusnas <command>`. Add `--verbose` for debug output (including forwarded Frida logs), or `--quiet` to suppress non-error output.
+Run commands with `bun run start <command>` or the built binary `./bin/ipusnas <command>`.
+
+Global options:
+
+| Option | Description |
+| --- | --- |
+| `--verbose` | Debug output, including forwarded Frida logs |
+| `--quiet` | Suppress non-error output |
+| `--json` | Print one JSON result on stdout (diagnostics still go to stderr) |
+| `--non-interactive` | Disable interactive prompts |
+| `--output <dir>` | Directory for downloaded books (default: `./downloads`) |
 
 | Command | Description |
 | --- | --- |
@@ -135,12 +145,27 @@ Session lifetime: the access token lasts **1 hour**; the refresh token lasts
 
 _Displays matching books; select one to borrow. Use `shelf` to download or return a borrowed book._
 
+Borrowed books are marked `[borrowed]` in the list and include `"borrowed": true` in `--json` output.
+
+Without a TTY (or with `--non-interactive`) the command prints the result list and exits. Add
+`--json` for machine-readable output:
+
+```bash
+./bin/ipusnas search "prabowo" --json
+```
+
 ### 4. Direct Download
 
 If you already have the book URL or ID:
 
 ```bash
 ./bin/ipusnas download "https://ipusnas.perpusnas.go.id/book/uuid-here"
+```
+
+Choose a different output directory with `--output`:
+
+```bash
+./bin/ipusnas download <book-id> --output ~/Books
 ```
 
 ### 5. Shelf & Return

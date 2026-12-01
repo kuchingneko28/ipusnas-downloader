@@ -7,7 +7,7 @@ import { popHeaders } from './crypto';
 import { saveSession, type SessionData } from './config';
 import { BASE_URL } from '../api/constants';
 import { extractApiErrorText } from '../api/errors';
-import { logger } from '../cli/ui';
+import { logger } from '../ui';
 
 export const REFRESH_PATH = '/trust/api/token/refresh';
 const REFRESH_URL = `${BASE_URL}${REFRESH_PATH}`;

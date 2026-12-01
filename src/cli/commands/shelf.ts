@@ -5,11 +5,10 @@ import {
   isInteractive,
   isJson,
   logger,
-  printJson,
   printShelfList,
   promptSelect,
   withSpinner,
-} from '../ui';
+} from '../../ui';
 import { runCommand } from './run';
 import { downloadCommand } from './download';
 import { returnCommand } from './return';
@@ -17,23 +16,26 @@ import { returnCommand } from './return';
 type ActionValue = 'download' | 'return' | 'back' | null;
 const log = logger.scope('shelf');
 
-async function shelfCommand(): Promise<void> {
+export interface ShelfResult {
+  books: ShelfItem[];
+}
+
+async function shelfCommand(): Promise<ShelfResult | undefined> {
   const books = isInteractive()
     ? await withSpinner('Loading shelf...', () => listShelf())
     : await listShelf();
   log.debug(`${books.length} books`);
   if (!books.length) {
     logger.warn('Shelf is empty.');
-    return;
+    return { books: [] };
   }
 
   if (isJson()) {
-    printJson(books);
-    return;
+    return { books };
   }
   if (!isInteractive()) {
     printShelfList(books);
-    return;
+    return undefined;
   }
 
   const picked: ShelfItem | null = await promptSelect(`Shelf (${books.length} books):`, [
@@ -47,7 +49,7 @@ async function shelfCommand(): Promise<void> {
     { value: null, label: '← Back' },
   ]);
 
-  if (!picked) return;
+  if (!picked) return undefined;
 
   const action: ActionValue = await promptSelect('Action:', [
     { value: 'download' as ActionValue, label: 'Download' },
@@ -57,6 +59,7 @@ async function shelfCommand(): Promise<void> {
 
   if (action === 'download') await downloadCommand(picked.book_id, picked.book_title);
   else if (action === 'return') await returnCommand(picked.id, picked.book_title);
+  return undefined;
 }
 
 export function register(cli: CAC): void {
