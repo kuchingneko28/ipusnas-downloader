@@ -63,7 +63,7 @@ async function reLogin(): Promise<string> {
   }
   const session = getSession();
   const email = session?.email || process.env.IPUSNAS_EMAIL;
-  const password = session?.password || process.env.IPUSNAS_PASSWORD;
+  const password = process.env.IPUSNAS_PASSWORD;
   if (!email || !password) throw new Error('No credentials to re-login (set IPUSNAS_EMAIL / IPUSNAS_PASSWORD)');
   await loginUser(email, password);
   return getSession()?.userToken || '';

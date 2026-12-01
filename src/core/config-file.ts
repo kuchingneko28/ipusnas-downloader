@@ -8,8 +8,6 @@ export interface SessionData {
   deviceId: string;
   userToken?: string;
   email?: string;
-  /** Legacy plaintext password. Read for compatibility, never written back. */
-  password?: string;
   user?: LoginData;
   privatePem?: string;
   publicJwk?: JwkPublicKey;
@@ -21,8 +19,6 @@ export interface ConfigFile {
   device_id?: string;
   user_token?: string;
   email?: string;
-  /** Legacy field; removed on the next save. */
-  password?: string;
   device_private_key?: string;
   device_public_key?: string;
   attestation_token?: string;
@@ -55,9 +51,10 @@ export function writePrivateFile(filePath: string, contents: string): void {
   }
 }
 
-/** Build the on-disk shape. `password` is intentionally never carried over. */
+/** Build the on-disk shape, stripping any legacy `password` field. */
 export function mergeConfig(existing: ConfigFile, session: SessionData): ConfigFile {
-  const { password: _legacyPassword, ...rest } = existing;
+  const rest = { ...existing } as ConfigFile & { password?: string };
+  delete rest.password;
   return {
     ...rest,
     device_id: session.deviceId,

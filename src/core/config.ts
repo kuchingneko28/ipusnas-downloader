@@ -12,7 +12,6 @@ import {
 export type { ConfigFile, SessionData } from './config-file';
 
 let cache: SessionData | null = null;
-let legacyPasswordWarned = false;
 // Config lives next to the working directory by default, but a compiled binary
 // (bin/ipusnas) can be run from anywhere — an env override keeps the session
 // in a stable, predictable place when desired.
@@ -57,19 +56,12 @@ function loadSession(): SessionData | null {
         deviceId: configData.device_id || '',
         userToken: configData.user_token || '',
         email: configData.email || '',
-        password: configData.password || '',
         privatePem: configData.device_private_key || '',
         publicJwk,
         attestationToken: configData.attestation_token || '',
         attestationRefreshToken: configData.attestation_refresh_token || '',
         user: configData.user || undefined,
       };
-      if (configData.password && !legacyPasswordWarned) {
-        legacyPasswordWarned = true;
-        logger.warn(
-          'config.json contains a plaintext password. It will be removed on the next save; use IPUSNAS_PASSWORD for auto-login.',
-        );
-      }
       log.debug(`loaded device=${configData.device_id} email=${maskEmail(configData.email)}`);
       return cache;
     }

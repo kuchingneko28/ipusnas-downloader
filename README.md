@@ -113,7 +113,7 @@ export IPUSNAS_EMAIL="your@email.com"
 export IPUSNAS_PASSWORD="yourpassword"
 ```
 
-Passwords are **not stored** in `config.json`. The session file is written atomically with `0600` permissions; legacy plaintext passwords are removed on the next save.
+Passwords are **never stored** in `config.json`. The session file is written atomically with `0600` permissions; any legacy password field is removed on the next save.
 
 ### 2. Register (one-time, per device)
 

@@ -57,7 +57,6 @@ async function doctorCommand(): Promise<DoctorResult> {
     : configDetail.includes('chmod 600')
       ? 'warn'
       : 'ok';
-  const hasStoredPassword = !!session?.password;
   const attestationStatus = !token.healthy
     ? 'missing'
     : isJwtExpired(session?.attestationToken || '')
@@ -66,13 +65,6 @@ async function doctorCommand(): Promise<DoctorResult> {
 
   const checks: DoctorCheck[] = [
     { name: 'Config', status: configStatus, detail: configDetail },
-    {
-      name: 'Password storage',
-      status: hasStoredPassword ? 'warn' : 'ok',
-      detail: hasStoredPassword
-        ? 'Plaintext password in config; removed on the next save'
-        : 'Not stored',
-    },
     {
       name: 'Device PoP key',
       status: hasKey ? 'ok' : 'missing',

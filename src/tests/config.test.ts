@@ -44,7 +44,7 @@ describe('config writes', () => {
 });
 
 describe('config merge', () => {
-  it('preserves unknown fields but never writes the legacy password', () => {
+  it('preserves unknown fields but strips any legacy password', () => {
     const existing = {
       device_id: 'old-device',
       password: 'legacy-secret',
@@ -55,7 +55,6 @@ describe('config merge', () => {
       deviceId: 'new-device',
       userToken: 'user-token',
       email: 'test@example.com',
-      password: 'legacy-secret',
     };
 
     const merged = mergeConfig(existing, session);
