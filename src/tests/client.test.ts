@@ -200,6 +200,37 @@ describe('API client', () => {
     expect(headersOf(2).Authorization).toBe('Bearer device-2');
   });
 
+  it('coalesces concurrent 401 refreshes into one token request', async () => {
+    session = {
+      deviceId: 'd1',
+      userToken: 'old',
+      user: { access_token: 'old', refresh_token: 'rt1', id: 'u1' },
+    };
+    let refreshCalls = 0;
+    route = (url) => {
+      if (url.includes('/api/auth/refresh-token')) {
+        refreshCalls += 1;
+        return json({ data: { access_token: 'new', refresh_token: 'rt2', id: 'u1' } });
+      }
+
+      const auth = (requests.at(-1)?.init?.headers as Record<string, string> | undefined)?.Authorization;
+      if (auth === 'Bearer old') return json({ message: 'expired' }, 401);
+      if (url.includes('search-book')) {
+        return json({ data: [{ id: '1', book_title: 'One', author_name: 'A' }] });
+      }
+      if (url.includes('book-borrow-shelf')) return json({ data: [] });
+      return json({}, 500);
+    };
+
+    const [books, shelf] = await Promise.all([searchBooks('x'), listShelf()]);
+
+    expect(books[0].book_title).toBe('One');
+    expect(shelf).toEqual([]);
+    expect(refreshCalls).toBe(1);
+    expect(saveCalls).toHaveLength(1);
+    expect(headersOf(requests.length - 1).Authorization).toBe('Bearer new');
+  });
+
   it('throws on a non-OK search response', async () => {
     session = { deviceId: 'd1', userToken: 'tok1' };
     route = () => json({ message: 'boom' }, 500);

@@ -54,19 +54,31 @@ async function refreshUserToken(): Promise<string> {
   return newToken;
 }
 
-async function reLogin(): Promise<string> {
-  // Try refresh first
-  try {
-    return await refreshUserToken();
-  } catch {
-    // Fall back to full login
+let reLoginPromise: Promise<string> | null = null;
+
+function reLogin(): Promise<string> {
+  if (!reLoginPromise) {
+    reLoginPromise = (async () => {
+      // Try refresh first
+      try {
+        return await refreshUserToken();
+      } catch {
+        // Fall back to full login
+      }
+
+      const session = getSession();
+      const email = session?.email || process.env.IPUSNAS_EMAIL;
+      const password = process.env.IPUSNAS_PASSWORD;
+      if (!email || !password) {
+        throw new Error('No credentials to re-login (set IPUSNAS_EMAIL / IPUSNAS_PASSWORD)');
+      }
+      await loginUser(email, password);
+      return getSession()?.userToken || '';
+    })().finally(() => {
+      reLoginPromise = null;
+    });
   }
-  const session = getSession();
-  const email = session?.email || process.env.IPUSNAS_EMAIL;
-  const password = process.env.IPUSNAS_PASSWORD;
-  if (!email || !password) throw new Error('No credentials to re-login (set IPUSNAS_EMAIL / IPUSNAS_PASSWORD)');
-  await loginUser(email, password);
-  return getSession()?.userToken || '';
+  return reLoginPromise;
 }
 
 async function getUserToken(): Promise<string> {
