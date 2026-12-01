@@ -26,6 +26,7 @@ export async function returnCommand(borrowId?: string, title?: string): Promise<
   );
   if (!shelfEntry) {
     logger.info('Not borrowed.');
+    process.exitCode = 1;
     return { target, title: resolvedTitle, status: 'not-borrowed' };
   }
 

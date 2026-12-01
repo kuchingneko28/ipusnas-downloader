@@ -33,6 +33,7 @@ export async function downloadCommand(bookId?: string, title?: string): Promise<
   const shelfBook = shelf.find((entry) => entry.book_id === id || entry.id === id);
   if (!shelfBook) {
     logger.info('Book not borrowed yet — use Borrow first.');
+    process.exitCode = 1;
     return { bookId: id, title: resolvedTitle, status: 'not-borrowed' };
   }
 

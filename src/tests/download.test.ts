@@ -58,6 +58,7 @@ const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  process.exitCode = 0;
   delete process.env.IPUSNAS_FOLDER;
   delete process.env.IPUSNAS_METADATA;
   shelfHandler = async () => [{ id: 'b1', book_id: 'b1', epustaka_id: 'e1', book_title: 'Test' }];
@@ -175,5 +176,14 @@ describe('download command', () => {
     expect(result.status).toBe('already-downloaded');
     expect(result.path).toBe(legacyPath);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('marks a not-borrowed download as failed', async () => {
+    shelfHandler = async () => [];
+
+    const result = await downloadCommand('b1');
+
+    expect(result.status).toBe('not-borrowed');
+    expect(process.exitCode).toBe(1);
   });
 });

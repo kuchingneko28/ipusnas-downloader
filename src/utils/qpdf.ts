@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { logger } from '../ui';
@@ -31,30 +32,39 @@ export function isQpdfAvailable(): boolean {
 export async function decryptPdf(inputPath: string, outputPath: string, password: string): Promise<void> {
   const cmd = findQpdf();
 
-  // qpdf accepts the password only as a CLI argument, so it is visible in the
-  // process list while running — keep it out of logs for that reason.
-  const args = ['--password=' + password, '--decrypt', inputPath, outputPath];
-  log.debug(`CMD: ${cmd} --decrypt ${inputPath} ${outputPath}`);
+  // Avoid putting the password in the process list. qpdf 11.7+ supports
+  // --password-file; the bundled 12.x build definitely does.
+  const passwordFile = path.join(os.tmpdir(), `ipusnas-qpdf-${randomUUID()}.pw`);
 
   try {
-    const processContext = Bun.spawn([cmd, ...args], { stderr: 'pipe', stdout: 'ignore' });
-    const exitCode = await processContext.exited;
-    if (exitCode !== 0) {
-      logger.error(`QPDF failed with exit code ${exitCode}`);
-      logger.error(await new Response(processContext.stderr).text());
+    fs.writeFileSync(passwordFile, password, { encoding: 'utf-8', mode: 0o600 });
+    if (process.platform !== 'win32') fs.chmodSync(passwordFile, 0o600);
+
+    const args = ['--password-file=' + passwordFile, '--decrypt', inputPath, outputPath];
+    log.debug(`CMD: ${cmd} --password-file=<temp> --decrypt ${inputPath} ${outputPath}`);
+
+    try {
+      const processContext = Bun.spawn([cmd, ...args], { stderr: 'pipe', stdout: 'ignore' });
+      const exitCode = await processContext.exited;
+      if (exitCode !== 0) {
+        logger.error(`QPDF failed with exit code ${exitCode}`);
+        logger.error(await new Response(processContext.stderr).text());
+        throw new Error('PDF decryption failed');
+      }
+    } catch (error: unknown) {
+      const failure = error as { code?: string; message: string };
+      if (failure.message === 'PDF decryption failed') throw error;
+      if (failure.code === 'ENOENT') {
+        logger.error('\nqpdf is not installed or not in PATH.');
+        logger.error(
+          'Install it: sudo apt install qpdf (Linux) or download from github.com/qpdf/qpdf/releases (Windows)',
+        );
+      } else {
+        logger.error(`QPDF failure: ${failure.message || String(error)}`);
+      }
       throw new Error('PDF decryption failed');
     }
-  } catch (error: unknown) {
-    const failure = error as { code?: string; message: string };
-    if (failure.message === 'PDF decryption failed') throw error;
-    if (failure.code === 'ENOENT') {
-      logger.error('\nqpdf is not installed or not in PATH.');
-      logger.error(
-        'Install it: sudo apt install qpdf (Linux) or download from github.com/qpdf/qpdf/releases (Windows)',
-      );
-    } else {
-      logger.error(`QPDF failure: ${failure.message || String(error)}`);
-    }
-    throw new Error('PDF decryption failed');
+  } finally {
+    fs.rmSync(passwordFile, { force: true });
   }
 }

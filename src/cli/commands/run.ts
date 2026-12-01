@@ -49,7 +49,9 @@ export async function runCommand(
     process.exitCode = 1;
     return;
   }
-  outro('Done.');
+
+  const failed = typeof process.exitCode === 'number' && process.exitCode !== 0;
+  outro(failed ? 'Stopped.' : 'Done.');
 }
 
 async function ensureLogin(): Promise<void> {
