@@ -181,13 +181,13 @@ async function trustPost<T>(path: string, body: Record<string, unknown>, deviceT
 
   if (!response.ok) {
     const serverMessage = await extractApiErrorText(response);
-    throw new Error(`API error: ${serverMessage || `status ${response.status}`}`);
+    throw new Error(`API error: ${serverMessage || 'request failed'} (${response.status})`);
   }
 
   const responseJson = (await response.json()) as { data?: T; [key: string]: unknown };
   if (responseJson.error || responseJson.success === false) {
     const serverMessage = extractApiError(responseJson);
-    throw new Error(`API error: ${serverMessage || `status ${response.status}`}`);
+    throw new Error(`API error: ${serverMessage || 'request failed'} (${response.status})`);
   }
   return (responseJson.data ?? responseJson) as T;
 }
@@ -251,12 +251,16 @@ export async function getSecureBorrowKey(
   bookId: string,
   deviceToken: string,
   borrowId = '',
+  epustakaId = '',
 ): Promise<AccessData> {
   return trustPost<AccessData>(
     EP.SECURE_KEY,
     {
+      book_id: bookId,
       borrow_id: borrowId || bookId,
       device_id: getSession()?.deviceId || '',
+      epustaka_id: epustakaId,
+      type: 'borrow',
     },
     deviceToken,
   );

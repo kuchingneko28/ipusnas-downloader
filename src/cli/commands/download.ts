@@ -1,7 +1,7 @@
 import type { CAC } from 'cac';
 import { attestDevice } from '../../api/auth';
 import { getSecureBorrowKey, listShelf } from '../../api/client';
-import { downloadAndDecryptBook } from '../../core/book-file';
+import { downloadAndDecryptBook, downloadDirectBook } from '../../core/book-file';
 import { decryptDrmPassword } from '../../core/crypto';
 import { getSession } from '../../core/config';
 import { extractBookId } from '../../utils/book-id';
@@ -33,9 +33,27 @@ export async function downloadCommand(bookId?: string, title?: string): Promise<
   const borrowId = shelfBook.id || id;
   if (shelfBook.book_title) resolvedTitle = shelfBook.book_title;
   log.debug(`shelf item: id=${shelfBook.id} borrow_id=${borrowId}`);
+
+  // Non-DRM titles expose a direct file URL; there is no DRM key to request.
+  if (shelfBook.using_drm === false && shelfBook.url_file) {
+    log.debug(`non-DRM book: ${shelfBook.file_ext || 'pdf'}`);
+    const artifact = await downloadDirectBook(
+      shelfBook.url_file,
+      resolvedTitle,
+      shelfBook.file_ext || 'pdf',
+    );
+    if (!artifact.reused) logger.success(`Saved: ${artifact.path}`);
+    return {
+      bookId: id,
+      title: resolvedTitle,
+      status: artifact.reused ? 'already-downloaded' : 'downloaded',
+      path: artifact.path,
+    };
+  }
+
   const accessData = await withSpinner(
     'Getting DRM key...',
-    () => getSecureBorrowKey(id, deviceToken, borrowId),
+    () => getSecureBorrowKey(id, deviceToken, borrowId, shelfBook.epustaka_id || ''),
     'DRM key received',
   );
 

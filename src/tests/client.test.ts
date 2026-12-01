@@ -123,14 +123,18 @@ describe('API client', () => {
         ? json({ data: { payload: 'PP2.x', url_file: 'https://cdn/book.zip' } })
         : json({}, 500);
 
-    const access = await getSecureBorrowKey('book-1', 'device-tok');
+    const access = await getSecureBorrowKey('book-1', 'device-tok', 'borrow-1', 'epustaka-1');
     expect(access.url_file).toBe('https://cdn/book.zip');
 
     expect(headersOf(0).Authorization).toBe('Bearer device-tok');
     expect(headersOf(0)['X-User-Authorization']).toBe('Bearer tok1');
     expect(headersOf(0)['X-Device-Signature']).toBeTruthy();
     expect(headersOf(0)['X-Body-SHA256']).toMatch(/^[0-9a-f]{64}$/);
-    expect(JSON.parse(String(requests[0].init?.body)).borrow_id).toBe('book-1');
+    const body = JSON.parse(String(requests[0].init?.body));
+    expect(body.book_id).toBe('book-1');
+    expect(body.borrow_id).toBe('borrow-1');
+    expect(body.epustaka_id).toBe('epustaka-1');
+    expect(body.type).toBe('borrow');
   });
 
   it('rejects when no device PoP key is registered', async () => {

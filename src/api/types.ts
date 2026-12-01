@@ -33,6 +33,10 @@ export interface ShelfItem {
   book_author?: string;
   borrow_end_date?: string;
   epustaka_id?: string;
+  url_file?: string;
+  using_drm?: boolean;
+  file_ext?: string;
+  borrow_key?: string | null;
 }
 
 export interface Profile {

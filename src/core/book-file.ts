@@ -46,6 +46,97 @@ export interface BookArtifact {
   reused: boolean;
 }
 
+async function downloadToFile(
+  urlFile: string,
+  destination: string,
+  onProgress: (detail: string) => void,
+): Promise<number> {
+  const response = await fetch(urlFile);
+  if (!response.ok) throw new Error(response.statusText);
+  if (!response.body) throw new Error('Download response has no body');
+
+  const total = Number(response.headers.get('content-length') || 0);
+  const writer = Bun.file(destination).writer();
+  const reader = response.body.getReader();
+  const startedAt = Date.now();
+  let downloaded = 0;
+  let lastUpdate = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      downloaded += value.length;
+      writer.write(value);
+
+      const now = Date.now();
+      if (now - lastUpdate < 200) continue;
+      lastUpdate = now;
+      const elapsed = Math.max((now - startedAt) / 1000, 0.001);
+      const rate = formatRate(downloaded / elapsed);
+      const percent = total ? ` (${Math.floor((downloaded / total) * 100)}%)` : '';
+      const size = total
+        ? `${formatBytes(downloaded)} / ${formatBytes(total)}`
+        : formatBytes(downloaded);
+      onProgress(`${size}${percent} · ${rate}`);
+    }
+    await writer.end();
+  } catch (error) {
+    try {
+      await writer.end();
+    } catch {
+      /* sink already closed */
+    }
+    throw error;
+  }
+
+  const size = fs.statSync(destination).size;
+  if (size === 0) throw new Error('Downloaded file is empty');
+  return size;
+}
+
+/**
+ * Download a non-DRM book straight to its final file. No archive extraction or
+ * PDF decryption is involved.
+ */
+export async function downloadDirectBook(
+  urlFile: string,
+  title: string,
+  extension = 'pdf',
+): Promise<BookArtifact> {
+  if (!urlFile) throw new Error('No download URL.');
+
+  const safeTitle = sanitizeFilename(title) || 'book';
+  const outDir = path.join(getDownloadsDir(), safeTitle);
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const existing = findExistingDownload(outDir);
+  if (existing) {
+    logger.info(`Already downloaded: ${existing}`);
+    return { path: existing, reused: true };
+  }
+
+  const ext = (extension || 'pdf').replace(/^\./, '').toLowerCase();
+  const finalPath = path.join(outDir, `${safeTitle}_decrypted.${ext}`);
+  const tmpFile = path.join(outDir, `.${safeTitle}.${randomUUID()}.part`);
+  const progress = spinner();
+  progress.start(`Downloading ${title}...`);
+
+  try {
+    const size = await downloadToFile(urlFile, tmpFile, (detail) =>
+      progress.message(`Downloading ${title}... ${detail}`),
+    );
+    fs.renameSync(tmpFile, finalPath);
+    progress.stop(`Downloaded ${formatBytes(size)}`);
+    return { path: finalPath, reused: false };
+  } catch (err: unknown) {
+    progress.error('Download failed');
+    throw new Error(`Download failed: ${(err as Error).message}`);
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
+}
+
 /**
  * Download an MDRM archive and write the unlocked PDF/EPUB next to `title`.
  * Returns the final path. Throws with a user-facing message on any failure.
@@ -78,36 +169,9 @@ export async function downloadAndDecryptBook(
     const downloadSpinner = spinner();
     downloadSpinner.start(`Downloading ${title}...`);
     try {
-      const response = await fetch(urlFile);
-      if (!response.ok) throw new Error(response.statusText);
-      // Bun.write(tmpFile, response) hangs on large bodies (bun 1.3.14) —
-      // stream the body into a FileSink instead; end() flushes to disk.
-      const total = Number(response.headers.get('content-length') || 0);
-      const writer = Bun.file(tmpFile).writer();
-      const reader = response.body!.getReader();
-      const startedAt = Date.now();
-      let downloaded = 0;
-      let lastUpdate = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        downloaded += value.length;
-        writer.write(value);
-
-        const now = Date.now();
-        if (now - lastUpdate < 200) continue;
-        lastUpdate = now;
-        const elapsed = Math.max((now - startedAt) / 1000, 0.001);
-        const rate = formatRate(downloaded / elapsed);
-        const percent = total ? ` (${Math.floor((downloaded / total) * 100)}%)` : '';
-        const size = total
-          ? `${formatBytes(downloaded)} / ${formatBytes(total)}`
-          : formatBytes(downloaded);
-        downloadSpinner.message(`Downloading ${title}... ${size}${percent} · ${rate}`);
-      }
-      await writer.end();
-      const size = fs.statSync(tmpFile).size;
-      if (size === 0) throw new Error('Downloaded file is empty');
+      const size = await downloadToFile(urlFile, tmpFile, (detail) =>
+        downloadSpinner.message(`Downloading ${title}... ${detail}`),
+      );
       downloadSpinner.stop(`Downloaded ${formatBytes(size)}`);
     } catch (err: unknown) {
       downloadSpinner.error('Download failed');
