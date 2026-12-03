@@ -8,10 +8,12 @@
 
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { logger } from '../ui';
+import { TMP_DIR, ensureTmpDir } from '../utils/paths';
 
 export const APP_PACKAGE = 'mam.reader.ipusnas';
+const log = logger.scope('frida');
 
 export interface FridaSession {
   child: Bun.Subprocess<'ignore', 'pipe', 'pipe'>;
@@ -41,7 +43,91 @@ function findScriptsDirectory(): string {
   );
 }
 
-export function spawnFrida(scriptNames: string[], options: SpawnFridaOptions = {}): FridaSession {
+/** Minimal `adb devices` check so a missing cable fails before Frida starts. */
+async function checkAdbDevice(timeoutMs = 5_000): Promise<void> {
+  const adb = Bun.which('adb');
+  if (!adb) return; // Frida may still reach a device through another transport.
+
+  log.debug('checking adb devices');
+  const child = Bun.spawn([adb, 'devices'], {
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      resolve('timeout');
+    }, timeoutMs);
+  });
+
+  const result = await Promise.race([child.exited, timedOut]);
+  if (timer) clearTimeout(timer);
+
+  if (result === 'timeout') {
+    throw new Error('adb did not respond; is the device connected?');
+  }
+
+  const output = await new Response(child.stdout).text();
+  const states = output
+    .split('\n')
+    .slice(1)
+    .map((line) => line.trim().split(/\s+/))
+    .filter((parts) => parts.length >= 2);
+
+  if (states.some((parts) => parts[1] === 'device')) return;
+  if (states.some((parts) => parts[1] === 'unauthorized')) {
+    throw new Error('Android device is unauthorized; approve USB debugging on the device.');
+  }
+  if (states.some((parts) => parts[1] === 'offline')) {
+    throw new Error('Android device is offline; reconnect it and try again.');
+  }
+  throw new Error('No Android device connected over adb.');
+}
+
+/**
+ * Fail fast when the device or frida-server is unavailable. Without this the
+ * Frida CLI can sit for the full attestation timeout before reporting it.
+ */
+export async function checkFridaServer(timeoutMs = 20_000): Promise<void> {
+  await checkAdbDevice();
+
+  const fridaPs = Bun.which('frida-ps');
+  if (!fridaPs) return; // Older installs may only ship the `frida` command.
+
+  log.debug('checking frida-server');
+  const child = Bun.spawn([fridaPs, '-U'], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'pipe',
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      resolve('timeout');
+    }, timeoutMs);
+  });
+
+  const result = await Promise.race([child.exited, timedOut]);
+  if (timer) clearTimeout(timer);
+
+  if (result === 'timeout') {
+    throw new Error(`Frida server did not respond within ${timeoutMs / 1000}s`);
+  }
+
+  if (result !== 0) {
+    const detail = (await new Response(child.stderr).text()).trim();
+    throw new Error(`Cannot reach the Frida server${detail ? `: ${detail}` : ''}`);
+  }
+}
+
+export async function spawnFrida(
+  scriptNames: string[],
+  options: SpawnFridaOptions = {},
+): Promise<FridaSession> {
   const frida = Bun.which('frida');
   if (!frida) {
     throw new Error('The frida CLI was not found in PATH. Install frida-tools first.');
@@ -53,9 +139,12 @@ export function spawnFrida(scriptNames: string[], options: SpawnFridaOptions = {
     if (!fs.existsSync(scriptPath)) throw new Error(`Missing Frida script: ${scriptPath}`);
   }
 
+  await checkFridaServer();
+
   // Frida's CLI does not expose the `parameters` global to -l scripts, so pass
   // CLI flags through a tiny prelude script.
-  const preludePath = path.join(os.tmpdir(), `ipusnas-frida-prelude-${randomUUID()}.js`);
+  ensureTmpDir();
+  const preludePath = path.join(TMP_DIR, `ipusnas-frida-prelude-${randomUUID()}.js`);
   fs.writeFileSync(
     preludePath,
     `globalThis.IPUSNAS_VERBOSE = ${options.verbose ? 'true' : 'false'};\n`,

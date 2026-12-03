@@ -1,14 +1,14 @@
 /**
- * Leveled, scoped logger with secret redaction.
+ * Scoped logger with secret redaction.
  *
- * User-facing output goes to stdout; warnings, errors, and debug output go to
- * stderr so command results can still be piped. In JSON mode every line is a
- * single JSON object, which keeps logs parseable without corrupting stdout.
+ * Everything is written to **stderr**, keeping stdout clean for data and
+ * prompts. In JSON mode every diagnostic is a single JSON object, so a
+ * `--json` run still produces parseable stdout while logs remain on stderr.
  */
 
-import { getTerminal, isVerbose, style, writeLine } from './terminal';
+import { getTerminal, isJson, isQuiet, isVerbose, style, writeLine } from './terminal';
 
-export type LogLevel = 'debug' | 'info' | 'success' | 'warn' | 'error' | 'step';
+type LogKind = 'log' | 'info' | 'success' | 'step' | 'warn' | 'error' | 'debug';
 
 /** Remove credentials before anything reaches a terminal or log file. */
 export function redact(input: string): string {
@@ -23,118 +23,148 @@ export function redact(input: string): string {
     );
 }
 
-const SYMBOLS: Record<LogLevel, string> = {
-  debug: '·',
+const SYMBOLS: Record<LogKind, string> = {
+  log: ' ',
   info: '•',
   success: '✔',
+  step: '◆',
   warn: '▲',
   error: '✖',
-  step: '◆',
+  debug: '·',
 };
 
-const PLAIN_LABELS: Record<LogLevel, string> = {
-  debug: 'debug',
+const PLAIN_LABELS: Record<LogKind, string> = {
+  log: '',
   info: 'info',
   success: 'ok',
+  step: 'step',
   warn: 'warn',
   error: 'error',
-  step: 'step',
+  debug: 'debug',
 };
 
-const COLORS: Record<LogLevel, (text: string) => string> = {
-  debug: style.gray,
+const COLORS: Record<LogKind, (text: string) => string> = {
+  log: (text) => text,
   info: style.blue,
   success: style.green,
+  step: style.cyan,
   warn: style.yellow,
   error: style.red,
-  step: style.cyan,
+  debug: style.gray,
 };
 
-export interface Logger {
-  debug(message: string): void;
-  info(message: string): void;
-  success(message: string): void;
-  warn(message: string): void;
-  error(message: string): void;
-  step(message: string): void;
-  /** Aligned label/value line, used by `doctor`. */
-  kv(label: string, value: string): void;
-  /** Actionable follow-up to an error. Always shown, even with --quiet. */
-  hint(message: string): void;
-  /** In-place progress detail (stderr, no level prefix). */
-  progress(message: string): void;
-  /** Namespaced logger, e.g. `logger.scope('api').debug(...)`. */
-  scope(name: string): Logger;
+/** Deterministic per-scope colour, so subsystems stay visually distinct. */
+const SCOPE_PALETTE: ReadonlyArray<(text: string) => string> = [
+  style.cyan,
+  style.magenta,
+  style.blue,
+  style.green,
+  style.yellow,
+  style.red,
+];
+
+function hashString(value: string): number {
+  let hash = 0;
+  for (let i = 0; i < value.length; i++) hash = (hash * 31 + value.charCodeAt(i)) | 0;
+  return Math.abs(hash);
 }
 
-function writeJson(level: LogLevel, message: string, scope?: string): void {
-  const record: Record<string, string> = { level, message };
-  if (scope) record.scope = scope;
-  writeLine(process.stderr, JSON.stringify(record));
+function scopeColor(scope: string): (text: string) => string {
+  return SCOPE_PALETTE[hashString(scope) % SCOPE_PALETTE.length];
 }
 
-function write(
-  level: LogLevel,
-  message: string,
-  scope: string | undefined,
-  stream: NodeJS.WriteStream,
-): void {
+/** A dim `HH:MM:SS.mmm` prefix, shown only in verbose mode. */
+function timestamp(): string {
+  if (!isVerbose()) return '';
+  return style.dim(`${new Date().toISOString().slice(11, 23)} `);
+}
+
+/**
+ * Style a leading `[TAG]` (or an explicit `scope` argument) inside a message.
+ * Recognising an inline tag means existing `logger.debug("[DRM] …")` call sites
+ * get a coloured scope without being rewritten.
+ */
+function decorate(message: string, scope?: string): string {
+  const inline = /^\[([^\]]+)\]\s*/.exec(message);
+  const tag = scope ?? inline?.[1];
+  if (!tag) return message;
+
+  const body = scope ? message : message.slice(inline?.[0].length ?? 0);
+  return `${style.dim('[')}${scopeColor(tag)(tag)}${style.dim(']')} ${body}`;
+}
+
+function emit(kind: LogKind, message: string, scope?: string): void {
+  if (kind === 'debug' && !isVerbose()) return;
+  if (isQuiet() && kind !== 'warn' && kind !== 'error') return;
+
+  const clean = redact(message);
   const terminal = getTerminal();
-  if (terminal.mode === 'json') {
-    writeJson(level, redact(message), scope);
+
+  if (isJson()) {
+    const record: Record<string, string> = { level: kind, message: clean };
+    if (scope) record.scope = scope;
+    writeLine(process.stderr, JSON.stringify(record));
     return;
   }
 
-  const clean = redact(message);
-  const indented = clean.replace(/\n/g, '\n  ');
-  let line: string;
+  const text = decorate(clean, scope);
+
   if (terminal.mode === 'plain') {
+    const label = PLAIN_LABELS[kind];
     const tag = scope ? ` [${scope}]` : '';
-    line = `${PLAIN_LABELS[level]}:${tag} ${indented}`;
-  } else {
-    const tag = scope ? ` ${style.dim(`[${scope}]`)}` : '';
-    const body = level === 'debug' ? style.gray(clean) : clean;
-    line = `${COLORS[level](SYMBOLS[level])}${tag} ${body.replace(/\n/g, '\n  ')}`;
+    const prefix = label ? `${label}:` : '';
+    writeLine(process.stderr, `${prefix}${tag} ${clean}`.trimStart());
+    return;
   }
-  writeLine(stream, line);
+
+  if (kind === 'log') {
+    writeLine(process.stderr, text);
+    return;
+  }
+
+  writeLine(process.stderr, `${timestamp()}${COLORS[kind](SYMBOLS[kind])} ${text}`);
+}
+
+export interface Logger {
+  info(message: string, scope?: string): void;
+  success(message: string, scope?: string): void;
+  step(message: string, scope?: string): void;
+  warn(message: string, scope?: string): void;
+  error(message: string, scope?: string): void;
+  /** Untagged message; always emitted unless `--quiet`. */
+  log(message: string, scope?: string): void;
+  debug(message: string, scope?: string): void;
+  /** Aligned label/value line, used by `doctor`. */
+  kv(label: string, value: string): void;
+  /** Actionable follow-up to an error. Always shown. */
+  hint(message: string): void;
+  /** In-place progress detail (stderr, no level prefix). */
+  progress(message: string): void;
+  /** Namespaced logger, e.g. `logger.scope("api").debug(...)`. */
+  scope(name: string): Logger;
 }
 
 function createLogger(scope?: string): Logger {
   const log: Logger = {
-    debug(message) {
-      if (!isVerbose() || getTerminal().quiet) return;
-      write('debug', message, scope, process.stderr);
-    },
-    info(message) {
-      if (getTerminal().quiet) return;
-      write('info', message, scope, process.stdout);
-    },
-    success(message) {
-      if (getTerminal().quiet) return;
-      write('success', message, scope, process.stdout);
-    },
-    warn(message) {
-      write('warn', message, scope, process.stderr);
-    },
-    error(message) {
-      write('error', message, scope, process.stderr);
-    },
-    step(message) {
-      if (getTerminal().quiet) return;
-      write('step', message, scope, process.stdout);
-    },
+    info: (message, s) => emit('info', message, s ?? scope),
+    success: (message, s) => emit('success', message, s ?? scope),
+    step: (message, s) => emit('step', message, s ?? scope),
+    warn: (message, s) => emit('warn', message, s ?? scope),
+    error: (message, s) => emit('error', message, s ?? scope),
+    log: (message, s) => emit('log', message, s ?? scope),
+    debug: (message, s) => emit('debug', message, s ?? scope),
     kv(label, value) {
-      if (getTerminal().quiet) return;
-      if (getTerminal().mode === 'json') {
+      if (isQuiet()) return;
+      if (isJson()) {
         writeLine(process.stderr, JSON.stringify({ level: 'kv', label, value: redact(value) }));
         return;
       }
       const terminal = getTerminal();
       const left = terminal.mode === 'plain' ? `${label}:` : style.dim(label.padEnd(20));
-      writeLine(process.stdout, `${left} ${redact(value)}`);
+      writeLine(process.stderr, `${left} ${redact(value)}`);
     },
     hint(message) {
-      if (getTerminal().mode === 'json') {
+      if (isJson()) {
         writeLine(process.stderr, JSON.stringify({ level: 'hint', message: redact(message) }));
         return;
       }
@@ -142,8 +172,8 @@ function createLogger(scope?: string): Logger {
       writeLine(process.stderr, `${prefix} ${redact(message)}`);
     },
     progress(message) {
-      if (getTerminal().quiet) return;
-      if (getTerminal().mode === 'json') {
+      if (isQuiet()) return;
+      if (isJson()) {
         writeLine(process.stderr, JSON.stringify({ level: 'progress', message: redact(message) }));
         return;
       }
@@ -166,5 +196,9 @@ export function forwardFridaLine(line: string): void {
   if (!isVerbose()) return;
   if (line.includes('[attest-session]')) return;
   const match = line.match(/^\[([\w.-]+)\]\s*(.*)$/);
-  if (match) logger.scope(match[1]).debug(match[2]);
+  if (match) {
+    logger.scope(match[1]).debug(match[2]);
+    return;
+  }
+  if (line.trim()) logger.debug(line);
 }

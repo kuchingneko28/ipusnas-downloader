@@ -19,14 +19,17 @@ const outputDir = path.join(os.tmpdir(), `ipusnas-test-${process.pid}`);
 process.env.IPUSNAS_OUTPUT_DIR = outputDir;
 configureTerminal({ mode: 'plain', quiet: true, interactive: false });
 
-mock.module('../core/config', () => ({
-  getSession: () => null,
+mock.module('../core/session', () => ({
+  getSession: () => ({ deviceId: 'test-device', userToken: 'test-token' }),
   saveSession: () => {},
+  clearUserSession: () => {},
+  getConfigPath: () => '/tmp/ipusnas-test-config.json',
 }));
 
 mock.module('../api/auth', () => ({
   attestDevice: async () => 'device-token',
   loginUser: async () => ({}),
+  jwtExpiresAt: () => null,
 }));
 
 let shelfHandler: () => Promise<ShelfItem[]> = async () => [
@@ -94,6 +97,19 @@ describe('download command', () => {
 
     await expect(downloadCommand('b1')).rejects.toThrow(/PDF decryption failed/);
     expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it('keeps the existing file when a forced re-download fails', async () => {
+    const existingPath = path.join(outputDir, 'Test.pdf');
+    fs.mkdirSync(outputDir, { recursive: true });
+    fs.writeFileSync(existingPath, 'old-pdf');
+    secureKeyHandler = async () => ({ url_file: 'https://cdn/book.mdrm', password: 'pw' });
+    globalThis.fetch = mock(async () => pdfZipResponse()) as unknown as typeof fetch;
+
+    await expect(downloadCommand('b1', { force: true })).rejects.toThrow(/PDF decryption failed/);
+
+    expect(fs.readFileSync(existingPath, 'utf-8')).toBe('old-pdf');
+    expect(fs.readdirSync(outputDir).filter((name) => name.endsWith('.part'))).toEqual([]);
   });
 
   it('downloads a non-DRM book directly without requesting a DRM key', async () => {

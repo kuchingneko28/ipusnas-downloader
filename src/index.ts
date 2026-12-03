@@ -1,26 +1,38 @@
 #!/usr/bin/env bun
 import { cac } from 'cac';
-import { registerCommands } from './cli/commands';
-import { configureTerminal, isJson, logger, printJson, setQuiet, setVerbose } from './ui';
 import packageJson from '../package.json';
+import { registerCommands } from './cli/commands';
+import { isJson, logger, printJson } from './ui';
+import { configureTerminal, setQuiet, setVerbose } from './ui/terminal';
+import { purgeStaleTmpFiles } from './utils/paths';
 
 const cli = cac('ipusnas');
 cli.usage('<command> [options]');
-cli.option('--verbose', 'Enable verbose logging');
+cli.option('-v, --verbose', 'Enable verbose logging');
 cli.option('--quiet', 'Only show warnings and errors');
 cli.option('--json', 'Machine-readable JSON output');
 cli.option('--non-interactive', 'Disable interactive prompts');
-cli.option('--output <dir>', 'Directory for downloaded books');
+cli.option('-o, --output <dir>', 'Directory for downloaded books (default: downloads/)');
 cli.option('--folder', 'Put each book in its own folder');
 cli.option('--metadata', 'Write an info.json next to each book');
 registerCommands(cli);
+
 cli.example('ipusnas search "prabowo"');
 cli.example('ipusnas search "prabowo" --json');
 cli.example('ipusnas download <book-id> --output ~/Books');
 cli.example('ipusnas register --force');
 
-cli.help();
-cli.version(packageJson.version);
+// Render a lean help: keep the command and option tables, drop cac's per-command
+// `--help` dump, and show a single hint instead. Only the root help gets it.
+cli.help((sections) => {
+  const kept = sections.filter((section) => !section.title?.startsWith('For more info'));
+  if (kept.some((section) => section.title === 'Commands')) {
+    kept.push({ body: "Run `ipusnas <command> --help` to see a command's options." });
+  }
+  return kept;
+});
+// `-V` for version so it does not shadow `-v, --verbose`.
+cli.version(packageJson.version, '-V, --version');
 
 interface GlobalOptions {
   verbose?: boolean;
@@ -39,25 +51,21 @@ interface ParsedCli {
   options: GlobalOptions;
 }
 
-/** Read `--flag value` or `--flag=value` before cac runs command actions. */
-function argvValue(flag: string): string | undefined {
-  const equals = process.argv.find((arg) => arg.startsWith(`${flag}=`));
-  if (equals) return equals.slice(flag.length + 1);
-  const index = process.argv.indexOf(flag);
-  const value = index === -1 ? undefined : process.argv[index + 1];
-  return value && !value.startsWith('-') ? value : undefined;
-}
-
-// Set this before cli.parse(): command actions run during parse, and verbose
-// must be active before a command spawns Frida or logs its first line.
-setVerbose(process.argv.includes('--verbose'));
+// Apply flags before cli.parse(): command actions run during parse, so verbose,
+// quiet, and JSON mode must already be active when a command logs its first line.
+setVerbose(process.argv.includes('--verbose') || process.argv.some((arg) => /^-v+$/.test(arg)));
 setQuiet(process.argv.includes('--quiet'));
 if (process.argv.includes('--json')) configureTerminal({ mode: 'json' });
 if (process.argv.includes('--non-interactive')) configureTerminal({ interactive: false });
 if (process.argv.includes('--folder')) process.env.IPUSNAS_FOLDER = '1';
 if (process.argv.includes('--metadata')) process.env.IPUSNAS_METADATA = '1';
-const outputDir = argvValue('--output');
-if (outputDir) process.env.IPUSNAS_OUTPUT_DIR = outputDir;
+purgeStaleTmpFiles();
+
+// Restore the cursor if a concurrent progress display was interrupted.
+process.on('SIGINT', () => {
+  process.stdout.write('\x1b[?25h\n');
+  process.exit(130);
+});
 
 try {
   const parsed = cli.parse() as ParsedCli;

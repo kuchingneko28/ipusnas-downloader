@@ -3,7 +3,7 @@
  */
 
 import { encryptPp2Borrow, popHeaders, type JwkPublicKey, type PopHeaders } from '../core/crypto';
-import { getSession, saveSession } from '../core/config';
+import { getSession, saveSession } from '../core/session';
 import { attestDevice, loginUser, HEADERS } from './auth';
 import { BASE_URL } from './constants';
 import { extractApiError, extractApiErrorText } from './errors';
@@ -44,6 +44,7 @@ async function refreshUserToken(): Promise<string> {
     headers: HEADERS,
     body: JSON.stringify({ refresh_token: refreshToken }),
   });
+  log.debug(`refresh-token response ${response.status}`);
   if (!response.ok) throw new Error(`Token refresh failed: ${response.status}`);
 
   const responseBody = (await response.json()) as { data: LoginData } | { access_token: string };
@@ -52,6 +53,7 @@ async function refreshUserToken(): Promise<string> {
 
   const updated = { ...session, userToken: newToken, user: { ...session.user, ...loginData } as LoginData };
   saveSession(updated);
+  log.debug('user token refreshed');
   return newToken;
 }
 
@@ -71,7 +73,9 @@ function reLogin(): Promise<string> {
       const email = session?.email || process.env.IPUSNAS_EMAIL;
       const password = process.env.IPUSNAS_PASSWORD;
       if (!email || !password) {
-        throw new Error('No credentials to re-login (set IPUSNAS_EMAIL / IPUSNAS_PASSWORD)');
+        throw new Error(
+          'No credentials to re-login (set IPUSNAS_EMAIL / IPUSNAS_PASSWORD or run `ipusnas login`)',
+        );
       }
       await loginUser(email, password);
       return getSession()?.userToken || '';
@@ -175,7 +179,9 @@ async function trustPost<T>(path: string, body: Record<string, unknown>, deviceT
     const refreshedUser = await reLogin().catch(() => '');
     if (refreshedUser) {
       userToken = refreshedUser;
+      log.debug('retrying trust request with refreshed user token');
       response = await post(deviceToken, userToken);
+      log.debug(`trust retry response ${response.status}`);
     }
 
     if (response.status === 401) {
@@ -185,10 +191,12 @@ async function trustPost<T>(path: string, body: Record<string, unknown>, deviceT
       if (!newSession?.privatePem || !newSession.publicJwk) {
         throw new Error('Device re-attestation did not produce a PoP key.');
       }
+      log.debug('retrying trust request with refreshed device token');
       response = await post(refreshedDevice, userToken, {
         privatePem: newSession.privatePem,
         publicJwk: newSession.publicJwk,
       });
+      log.debug(`trust retry response ${response.status}`);
     }
   }
 

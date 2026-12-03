@@ -2,7 +2,8 @@ import type { CAC } from 'cac';
 import { borrowBook, listAllShelf } from '../../api/client';
 import { extractBookId } from '../../utils/book-id';
 import { logger, promptText, withSpinner } from '../../ui';
-import { runCommand } from './run';
+import { runCommand } from '../run-command';
+import { ensureLogin } from './auth';
 
 export interface BorrowResult {
   bookId: string;
@@ -11,6 +12,7 @@ export interface BorrowResult {
 }
 
 export async function borrowCommand(bookId?: string, title?: string): Promise<BorrowResult> {
+  await ensureLogin();
   const id = bookId || extractBookId(await promptText('Book ID or URL'));
   let resolvedTitle = title || id;
 
@@ -33,6 +35,6 @@ export function register(cli: CAC): void {
     .command('borrow [input]', 'Borrow a book by ID or URL')
     .example('ipusnas borrow <book-id>')
     .action(async (input?: string) => {
-      await runCommand('Borrow', true, () => borrowCommand(input ? extractBookId(input) : undefined));
+      await runCommand('Borrow', () => borrowCommand(input ? extractBookId(input) : undefined));
     });
 }

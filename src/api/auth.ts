@@ -6,7 +6,7 @@
  */
 
 import { refreshAttestation, isJwtExpired } from '../core/attestation';
-import { getSession, saveSession, type SessionData } from '../core/config';
+import { getSession, saveSession, type SessionData } from '../core/session';
 import { maskEmail } from '../utils/format';
 import { logger } from '../ui';
 import { BASE_URL } from './constants';
@@ -31,6 +31,26 @@ const log = logger.scope('auth');
 
 // ─── Device Attestation ──────────────────────────────────────────────────────
 
+/** Shared in-flight refresh so parallel downloads never refresh the same token twice. */
+let refreshPromise: Promise<string> | null = null;
+
+function refreshDeviceToken(): Promise<string> {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      // Re-read the session inside the shared promise: another refresh may have
+      // rotated the token between the caller's check and this call.
+      const current = getSession();
+      if (!current?.attestationRefreshToken || !current.privatePem || !current.publicJwk) {
+        throw new Error('No attestation refresh token');
+      }
+      return refreshAttestation(current);
+    })().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
 /**
  * Return a usable attestation token, refreshing it when possible.
  * A missing/expired session is re-registered with `ipusnas register --force`.
@@ -46,7 +66,7 @@ export async function attestDevice(force = false): Promise<string> {
   if (session?.attestationRefreshToken && session?.privatePem && session?.publicJwk) {
     try {
       log.debug('attempting attestation refresh');
-      return await refreshAttestation(session);
+      return await refreshDeviceToken();
     } catch (error: unknown) {
       log.debug(`refresh failed: ${(error as Error).message}`);
     }

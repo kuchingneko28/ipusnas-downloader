@@ -1,8 +1,11 @@
 {
   "name": "ipusnas-downloader",
   "version": "1.1.0",
-  "description": "A powerful CLI tool to download and decrypt books from the iPusnas (National Library of Indonesia) digital library ecosystem.",
+  "description": "A CLI tool to search, borrow, download, and decrypt books from the iPusnas (National Library of Indonesia) digital library.",
   "type": "module",
+  "bin": {
+    "ipusnas": "./src/index.ts"
+  },
   "scripts": {
     "start": "bun src/index.ts",
     "dev": "bun --watch src/index.ts",
@@ -12,11 +15,17 @@
     "fmt:check": "bun fmt --check src",
     "check": "bun run typecheck && bun run fmt:check && bun run test",
     "setup": "bun src/setup.ts",
-    "build": "bun build src/index.ts --compile --outfile bin/ipusnas"
+    "build": "bun build src/index.ts --compile --outfile bin/ipusnas",
+    "build:linux": "bun build src/index.ts --compile --target=bun-linux-x64 --outfile dist/ipusnas-linux-x64",
+    "build:windows": "bun build src/index.ts --compile --target=bun-windows-x64 --outfile dist/ipusnas-windows-x64.exe",
+    "build:all": "bun run build:linux && bun run build:windows"
   },
   "keywords": [
     "ipusnas",
+    "ebook",
     "downloader",
+    "pdf",
+    "epub",
     "bun",
     "cli"
   ],
@@ -36,7 +45,8 @@
   "dependencies": {
     "@clack/prompts": "^1.7.0",
     "adm-zip": "^0.5.18",
-    "cac": "^7.0.0"
+    "cac": "^7.0.0",
+    "p-map": "^7.1.1"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.8",

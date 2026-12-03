@@ -56,22 +56,38 @@ async function waitForParsedLine<T>(
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  const recent: string[] = [];
+
+  const tail = (): string =>
+    recent.length
+      ? `\n${recent
+          .slice(-10)
+          .map((line) => `  ${line}`)
+          .join('\n')}`
+      : '';
 
   const timeout = new Promise<never>((_, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${description}.`)), timeoutMs);
+    const timer = setTimeout(
+      () => reject(new Error(`Timed out waiting for ${description}.${tail()}`)),
+      timeoutMs,
+    );
     timer.unref?.();
   });
 
   const readLoop = (async () => {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) throw new Error(`Frida exited before ${description} was produced.`);
+      if (done) throw new Error(`Frida exited before ${description} was produced.${tail()}`);
       buffer += decoder.decode(value, { stream: true });
 
       let newline = buffer.indexOf('\n');
       while (newline !== -1) {
         const line = buffer.slice(0, newline).replace(/\r$/, '');
         buffer = buffer.slice(newline + 1);
+        if (line.trim()) {
+          recent.push(line);
+          if (recent.length > 20) recent.shift();
+        }
         options.onLine?.(line);
         const parsed = parse(line);
         if (parsed) return parsed;

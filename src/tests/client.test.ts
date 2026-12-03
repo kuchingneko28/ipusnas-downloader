@@ -19,7 +19,7 @@ interface FakeSession {
 let session: FakeSession | null = null;
 const saveCalls: unknown[] = [];
 
-mock.module('../core/config', () => ({
+mock.module('../core/session', () => ({
   getSession: () => session,
   saveSession: (data: unknown) => {
     saveCalls.push(data);

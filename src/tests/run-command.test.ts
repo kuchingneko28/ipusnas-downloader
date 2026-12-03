@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { runCommand } from '../cli/commands/run';
+import { runCommand } from '../cli/run-command';
 import { AppError } from '../ui/errors';
 import { configureTerminal } from '../ui/terminal';
 
@@ -52,7 +52,7 @@ afterEach(() => {
 
 describe('runCommand json envelope', () => {
   it('prints a handler result once on stdout', async () => {
-    await runCommand('Test', false, async () => ({ ok: true, count: 2 }));
+    await runCommand('Test', async () => ({ ok: true, count: 2 }));
 
     expect(JSON.parse(stdout)).toEqual({ ok: true, count: 2 });
     expect(stderr).toBe('');
@@ -60,12 +60,12 @@ describe('runCommand json envelope', () => {
   });
 
   it('prints an error result and sets exit code 1', async () => {
-    await runCommand('Test', false, async () => {
+    await runCommand('Test', async () => {
       throw new AppError('boom', { hint: 'fix it' });
     });
 
     expect(JSON.parse(stdout)).toEqual({
-      error: { message: 'boom', hint: 'fix it' },
+      error: { message: 'boom', hint: 'fix it', code: 'APP_ERROR' },
     });
     expect(stderr).toContain('"level":"error"');
     expect(stderr).toContain('"level":"hint"');
@@ -73,7 +73,18 @@ describe('runCommand json envelope', () => {
   });
 
   it('does not print anything for a void result', async () => {
-    await runCommand('Test', false, async () => undefined);
+    await runCommand('Test', async () => undefined);
     expect(stdout).toBe('');
+  });
+
+  it('adds a friendly hint for known backend errors', async () => {
+    await runCommand('Test', async () => {
+      throw new Error('API error: Jumlah copy tidak tersedia (400)');
+    });
+
+    const payload = JSON.parse(stdout) as { error: { hint: string | null } };
+    expect(payload.error.hint).toContain('No copies are available');
+    expect(stderr).toContain('"level":"hint"');
+    expect(process.exitCode).toBe(1);
   });
 });

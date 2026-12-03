@@ -4,7 +4,7 @@
  */
 
 import { popHeaders } from './crypto';
-import { saveSession, type SessionData } from './config';
+import { saveSession, type SessionData } from './session';
 import { BASE_URL } from '../api/constants';
 import { extractApiErrorText } from '../api/errors';
 import { httpFetch } from '../api/http';

@@ -1,17 +1,20 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { generateP256KeyPair } from '../core/crypto';
-import type { SessionData } from '../core/config';
+import type { SessionData } from '../core/session';
 
 let saved: SessionData | null = null;
+let currentSession: SessionData | null = null;
 
-mock.module('../core/config', () => ({
-  getSession: () => null,
+mock.module('../core/session', () => ({
+  getSession: () => currentSession,
   saveSession: (data: SessionData) => {
     saved = data;
+    currentSession = data;
   },
 }));
 
 const { isJwtExpired, refreshAttestation } = await import('../core/attestation');
+const { attestDevice } = await import('../api/auth');
 
 function jwt(expiresInSeconds: number): string {
   const payload = Buffer.from(
@@ -25,9 +28,11 @@ describe('attestation refresh', () => {
   const originalFetch = global.fetch;
   let request: { url: string; init?: RequestInit } | null = null;
   let responseStatus = 200;
+  let fetchCount = 0;
 
   beforeAll(() => {
     global.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
+      fetchCount++;
       request = { url: input.toString(), init };
       return new Response(
         JSON.stringify({ data: { access_token: 'new-token', refresh_token: 'new-refresh' } }),
@@ -44,7 +49,9 @@ describe('attestation refresh', () => {
   beforeEach(() => {
     request = null;
     saved = null;
+    currentSession = null;
     responseStatus = 200;
+    fetchCount = 0;
   });
 
   function session(overrides: Partial<SessionData> = {}): SessionData {
@@ -86,6 +93,16 @@ describe('attestation refresh', () => {
     await expect(refreshAttestation(session({ attestationRefreshToken: '' }))).rejects.toThrow(
       /No attestation refresh token/,
     );
+  });
+
+  it('coalesces parallel device refreshes into one request', async () => {
+    currentSession = session();
+
+    const [first, second] = await Promise.all([attestDevice(true), attestDevice(true)]);
+
+    expect(first).toBe('new-token');
+    expect(second).toBe('new-token');
+    expect(fetchCount).toBe(1);
   });
 });
 

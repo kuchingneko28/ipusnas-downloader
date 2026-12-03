@@ -48,8 +48,8 @@ APK produces a failing integrity verdict.
 6. The app performs Play Integrity normally. The server returns an access token
    bound to the CLI key.
 7. The script prints the token pair and device id as `[attest-session] {...}`.
-8. The CLI saves them to `config.json` (mode `0600`) and deletes the temporary
-   prelude.
+8. The CLI saves them to `./config.json` (mode `0600`) and deletes the
+   temporary prelude.
 
 The private key is never written to the device filesystem; it only exists in
 the temporary prelude on the host.
@@ -116,6 +116,6 @@ Re-derive them if the app updates.
 
 ## Security
 
-- `config.json` contains device tokens and a private key; keep it `0600`.
+- `./config.json` contains device tokens and a private key; keep it `0600`.
 - Frida parameters live in a temporary host file and are deleted after use.
 - Do not share verbose Frida logs; they may contain request details.

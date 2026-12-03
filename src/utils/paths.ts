@@ -6,6 +6,17 @@ const INVALID_CHARS = /[<>:"/\\|?*\u0000-\u001F]/g;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 const MAX_BYTES = 180;
 
+/** Scratch space for archives and qpdf password files. */
+export const TMP_DIR = path.join(os.tmpdir(), 'ipusnas-downloader');
+
+/** Session file, stored in the working/project directory. */
+export const CONFIG_FILE = path.join(process.cwd(), 'config.json');
+
+/** Resolve the session file, honoring an `IPUSNAS_CONFIG` override. */
+export function getConfigFilePath(): string {
+  return path.resolve(expandHome(process.env.IPUSNAS_CONFIG || CONFIG_FILE));
+}
+
 /**
  * Make a title safe for a filename while keeping readable Unicode text.
  * Invalid path characters become spaces; trailing dots/spaces are removed.
@@ -37,6 +48,45 @@ export function expandHome(input: string): string {
     return path.join(os.homedir(), input.slice(2));
   }
   return input;
+}
+
+/**
+ * Create TMP_DIR and enforce 0o700 ownership.
+ * mkdirSync's mode applies only at creation, so chmod fixes dirs left
+ * world-readable by older builds.
+ */
+export function ensureTmpDir(): void {
+  fs.mkdirSync(TMP_DIR, { recursive: true, mode: 0o700 });
+  fs.chmodSync(TMP_DIR, 0o700);
+}
+
+/** Age past which an untouched temp file is considered abandoned. */
+const STALE_TMP_MAX_AGE_MS = 60 * 60 * 1000;
+
+/**
+ * Delete leftovers from crashed or interrupted runs (`ipusnas-*`, `qpdf_*`).
+ *
+ * Only files older than `maxAgeMs` are removed so a concurrently running
+ * instance never has an in-flight file deleted out from under it.
+ */
+export function purgeStaleTmpFiles(maxAgeMs = STALE_TMP_MAX_AGE_MS): void {
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(TMP_DIR);
+  } catch {
+    return; // TMP_DIR not created yet — nothing to purge
+  }
+
+  const cutoff = Date.now() - maxAgeMs;
+  for (const name of entries) {
+    if (!/^(ipusnas-|tmp_|extracted_|qpdf_)/.test(name)) continue;
+    const fullPath = path.join(TMP_DIR, name);
+    try {
+      if (fs.statSync(fullPath).mtimeMs < cutoff) fs.rmSync(fullPath, { recursive: true, force: true });
+    } catch {
+      // best-effort cleanup
+    }
+  }
 }
 
 export function getDownloadsDir(): string {

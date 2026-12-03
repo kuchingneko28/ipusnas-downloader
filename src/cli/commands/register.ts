@@ -1,16 +1,16 @@
 import type { CAC } from 'cac';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, unlinkSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { attestDevice, isJwtExpired } from '../../api/auth';
 import { BASE_URL } from '../../api/constants';
 import { waitForAttestationSession } from '../../core/attestation-session';
-import { getSession, saveSession } from '../../core/config';
+import { getSession, saveSession } from '../../core/session';
+import { TMP_DIR, ensureTmpDir } from '../../utils/paths';
 import { generateP256KeyPair } from '../../core/crypto';
-import { spawnFrida, stopFrida } from '../../core/frida';
+import { spawnFrida, stopFrida, type FridaSession } from '../../core/frida';
 import { forwardFridaLine, logger, spinner, withSpinner, isVerbose } from '../../ui';
-import { runCommand } from './run';
+import { runCommand } from '../run-command';
 
 const PRIVATE_KEY_HEADER = /-----BEGIN [^-]+-----|-----END [^-]+-----/g;
 
@@ -27,7 +27,8 @@ function pemBodyToBase64(pem: string): string {
  */
 async function registerWithKeySwap(timeoutMs: number): Promise<void> {
   const { privatePem, publicJwk } = generateP256KeyPair();
-  const paramsPath = path.join(os.tmpdir(), `ipusnas-attest-${randomUUID()}.js`);
+  ensureTmpDir();
+  const paramsPath = path.join(TMP_DIR, `ipusnas-attest-${randomUUID()}.js`);
   writeFileSync(
     paramsPath,
     `globalThis.IPUSNAS_PARAMS = ${JSON.stringify({
@@ -40,9 +41,9 @@ async function registerWithKeySwap(timeoutMs: number): Promise<void> {
   );
   if (process.platform !== 'win32') chmodSync(paramsPath, 0o600);
 
-  let session: ReturnType<typeof spawnFrida>;
+  let session: FridaSession;
   try {
-    session = spawnFrida([paramsPath, 'ipusnas-unpin.js', 'attest-sign.js'], {
+    session = await spawnFrida([paramsPath, 'ipusnas-unpin.js', 'attest-sign.js'], {
       verbose: isVerbose(),
     });
   } catch (error) {
@@ -139,6 +140,6 @@ export function register(cli: CAC): void {
     .option('--force', 'Force re-registration even if already registered')
     .example('ipusnas register --force')
     .action(async (options: RegisterOptions) => {
-      await runCommand('Register', false, () => registerCommand(options));
+      await runCommand('Register', () => registerCommand(options));
     });
 }

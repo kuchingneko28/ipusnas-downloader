@@ -1,20 +1,43 @@
 import fs from 'node:fs';
-import path from 'node:path';
+import type { LoginData } from '../api/types';
 import { logger } from '../ui';
 import { maskEmail } from '../utils/format';
-import { expandHome } from '../utils/paths';
-import { mergeConfig, writePrivateFile, type ConfigFile, type SessionData } from './config-file';
+import { writePrivateFile } from '../utils/files';
+import { getConfigFilePath } from '../utils/paths';
+import type { JwkPublicKey } from './crypto';
 
-export type { ConfigFile, SessionData } from './config-file';
+/** In-memory session shape used by the API client and commands. */
+export interface SessionData {
+  deviceId: string;
+  userToken?: string;
+  email?: string;
+  user?: LoginData;
+  privatePem?: string;
+  publicJwk?: JwkPublicKey;
+  attestationToken?: string;
+  attestationRefreshToken?: string;
+}
+
+/** On-disk session shape. Unknown settings written by older builds are preserved. */
+export interface ConfigFile {
+  device_id?: string;
+  user_token?: string;
+  email?: string;
+  device_private_key?: string;
+  device_public_key?: string;
+  attestation_token?: string;
+  attestation_refresh_token?: string;
+  user?: LoginData;
+}
+
+const USER_SESSION_KEYS: readonly (keyof ConfigFile)[] = ['user_token', 'email', 'user'];
 
 let cache: SessionData | null = null;
-// Config lives next to the working directory by default, but a compiled binary
-// (bin/ipusnas) can be run from anywhere — an env override keeps the session
-// in a stable, predictable place when desired.
-const configPath = path.resolve(
-  expandHome(process.env.IPUSNAS_CONFIG || path.join(process.cwd(), 'config.json')),
-);
-const log = logger.scope('config');
+
+// Session lives in the project/config directory by default. `IPUSNAS_CONFIG`
+// keeps it elsewhere when a compiled binary is run from a different folder.
+const configPath = getConfigFilePath();
+const log = logger.scope('session');
 
 export function getConfigPath(): string {
   return configPath;
@@ -70,6 +93,23 @@ function loadSession(): SessionData | null {
   return null;
 }
 
+/** Build the on-disk shape, stripping any legacy `password` field. */
+function mergeConfig(existing: ConfigFile, session: SessionData): ConfigFile {
+  const rest = { ...existing } as ConfigFile & { password?: string };
+  delete rest.password;
+  return {
+    ...rest,
+    device_id: session.deviceId,
+    user_token: session.userToken,
+    email: session.email,
+    device_private_key: session.privatePem,
+    device_public_key: session.publicJwk ? JSON.stringify(session.publicJwk) : existing.device_public_key,
+    attestation_token: session.attestationToken,
+    attestation_refresh_token: session.attestationRefreshToken,
+    user: session.user,
+  };
+}
+
 export function saveSession(updatedSession: SessionData): void {
   let existing: ConfigFile = {};
   try {
@@ -96,4 +136,21 @@ export function saveSession(updatedSession: SessionData): void {
 export function getSession(): SessionData | null {
   if (!cache) return loadSession();
   return cache;
+}
+
+/**
+ * Remove the saved user session (token, email, profile) while keeping the
+ * device PoP key and attestation, so `login` does not require Frida again.
+ */
+export function clearUserSession(): void {
+  cache = null;
+  if (!fs.existsSync(configPath)) return;
+
+  try {
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as Record<string, unknown>;
+    for (const key of USER_SESSION_KEYS) delete raw[key];
+    writePrivateFile(configPath, JSON.stringify(raw, null, 2));
+  } catch (error: unknown) {
+    throw new Error(`Failed to clear the saved session: ${(error as Error).message}`);
+  }
 }

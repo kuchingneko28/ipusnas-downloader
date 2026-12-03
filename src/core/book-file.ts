@@ -5,10 +5,16 @@
 import AdmZip from 'adm-zip';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { formatBytes, formatRate, logger, spinner } from '../ui';
-import { getDownloadsDir, sanitizeFilename, useFolderLayout, useMetadataSidecar } from '../utils/paths';
+import { createProgressReporter, formatBytes, formatRate, logger, type BookProgress } from '../ui';
+import {
+  TMP_DIR,
+  ensureTmpDir,
+  getDownloadsDir,
+  sanitizeFilename,
+  useFolderLayout,
+  useMetadataSidecar,
+} from '../utils/paths';
 import { decryptPdf } from '../utils/qpdf';
 import { httpFetch } from '../api/http';
 
@@ -27,6 +33,27 @@ export interface BookOutputInfo {
   bookId?: string;
   borrowId?: string;
   drm?: boolean;
+}
+
+export interface DownloadRunOptions {
+  /** Re-download even when a file for this book already exists. */
+  force?: boolean;
+  /** Shared progress handle when several downloads run at once. */
+  progress?: BookProgress;
+}
+
+/** Use a shared progress handle, or build a single-book reporter for this run. */
+function useProgress(
+  info: BookOutputInfo,
+  options: DownloadRunOptions,
+): { progress: BookProgress; stop: () => void; owns: boolean } {
+  if (options.progress) return { progress: options.progress, stop: () => {}, owns: false };
+  const reporter = createProgressReporter(1, 1);
+  return {
+    progress: reporter.start(`Downloading ${info.title}...`),
+    stop: () => reporter.stop(),
+    owns: true,
+  };
 }
 
 /**
@@ -73,6 +100,13 @@ function metadataPath(base: string): string {
   return path.join(outputDirectory(base), `${base}.info.json`);
 }
 
+/** Replace a finished file, tolerating Windows' stricter rename semantics. */
+function replaceFile(tmpPath: string, finalPath: string): void {
+  // POSIX rename replaces atomically; Windows needs the target removed first.
+  if (process.platform === 'win32') fs.rmSync(finalPath, { force: true });
+  fs.renameSync(tmpPath, finalPath);
+}
+
 function readMetadataBookId(filePath: string): string | undefined {
   try {
     const data = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as { bookId?: unknown };
@@ -94,8 +128,7 @@ function resolveBaseName(info: BookOutputInfo): string {
   return base;
 }
 
-function candidatePaths(base: string, extension: string): string[] {
-  const root = getDownloadsDir();
+function candidatePaths(root: string, base: string, extension: string): string[] {
   return useFolderLayout()
     ? [path.join(root, base, `${base}.${extension}`), path.join(root, base, `${base}_decrypted.${extension}`)]
     : [path.join(root, `${base}.${extension}`), path.join(root, base, `${base}_decrypted.${extension}`)];
@@ -106,7 +139,7 @@ function findExistingBook(info: BookOutputInfo, extensions: string[]): { path: s
   const root = getDownloadsDir();
 
   for (const extension of extensions) {
-    for (const candidate of candidatePaths(base, extension)) {
+    for (const candidate of candidatePaths(root, base, extension)) {
       if (fs.existsSync(candidate)) return { path: candidate, base };
     }
   }
@@ -213,11 +246,14 @@ async function downloadToFile(
  * Download a non-DRM book straight to its final file. No archive extraction or
  * PDF decryption is involved.
  */
-export async function downloadDirectBook(info: BookOutputInfo): Promise<BookArtifact> {
+export async function downloadDirectBook(
+  info: BookOutputInfo,
+  options: DownloadRunOptions = {},
+): Promise<BookArtifact> {
   if (!info.sourceUrl) throw new Error('No download URL.');
 
   const extension = normalizeExtension(info.extension);
-  const existing = findExistingBook({ ...info, extension }, [extension]);
+  const existing = options.force ? null : findExistingBook({ ...info, extension }, [extension]);
   if (existing) {
     logger.info(`Already downloaded: ${existing.path}`);
     writeMetadata({ ...info, extension }, existing.path, existing.base);
@@ -227,23 +263,25 @@ export async function downloadDirectBook(info: BookOutputInfo): Promise<BookArti
   const base = resolveBaseName(info);
   const finalPath = finalBookPath(base, extension);
   fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+  // Keep the partial file next to its destination so the final rename stays on
+  // one filesystem (a `/tmp`-to-home rename can fail with EXDEV).
   const tmpFile = path.join(path.dirname(finalPath), `.${base}.${randomUUID()}.part`);
-  const progress = spinner();
-  progress.start(`Downloading ${info.title}...`);
+  const { progress, stop, owns } = useProgress({ ...info, extension }, options);
 
   try {
     const size = await downloadToFile(info.sourceUrl, tmpFile, (detail) =>
-      progress.message(`Downloading ${info.title}... ${detail}`),
+      progress.update(`Downloading ${info.title}... ${detail}`),
     );
-    fs.renameSync(tmpFile, finalPath);
-    progress.stop(`Downloaded ${formatBytes(size)}`);
+    replaceFile(tmpFile, finalPath);
     writeMetadata({ ...info, extension }, finalPath, base);
+    progress.succeed(`Saved: ${finalPath} (${formatBytes(size)})`);
     return { path: finalPath, reused: false };
   } catch (err: unknown) {
-    progress.error('Download failed');
+    if (owns) progress.fail(`Download failed: ${info.title}`);
     throw new Error(`Download failed: ${(err as Error).message}`);
   } finally {
     fs.rmSync(tmpFile, { force: true });
+    stop();
   }
 }
 
@@ -256,11 +294,12 @@ export async function downloadAndDecryptBook(
   zipPassword: string,
   pdfPassword: string,
   info: BookOutputInfo,
+  options: DownloadRunOptions = {},
 ): Promise<BookArtifact> {
   if (!urlFile) throw new Error('No download URL.');
 
   const knownExtension = info.extension ? [normalizeExtension(info.extension)] : ['pdf', 'epub'];
-  const existing = findExistingBook(info, knownExtension);
+  const existing = options.force ? null : findExistingBook(info, knownExtension);
   if (existing) {
     logger.info(`Already downloaded: ${existing.path}`);
     writeMetadata(info, existing.path, existing.base);
@@ -269,90 +308,85 @@ export async function downloadAndDecryptBook(
 
   // The download is a zip file under an .mdrm extension. Both temp artifacts
   // are removed in the finally below, on success and failure alike.
-  const tmpFile = path.join(os.tmpdir(), `ipusnas-${randomUUID()}.mdrm`);
-  const extractDir = path.join(os.tmpdir(), `ipusnas-${randomUUID()}`);
+  ensureTmpDir();
+  const tmpFile = path.join(TMP_DIR, `ipusnas-${randomUUID()}.mdrm`);
+  const extractDir = path.join(TMP_DIR, `ipusnas-${randomUUID()}`);
+  const { progress, stop, owns } = useProgress(info, options);
+  let tmpOutput: string | undefined;
 
   try {
-    const downloadSpinner = spinner();
-    downloadSpinner.start(`Downloading ${info.title}...`);
+    progress.update(`Downloading ${info.title}...`);
     try {
       const size = await downloadToFile(urlFile, tmpFile, (detail) =>
-        downloadSpinner.message(`Downloading ${info.title}... ${detail}`),
+        progress.update(`Downloading ${info.title}... ${detail}`),
       );
-      downloadSpinner.stop(`Downloaded ${formatBytes(size)}`);
+      log.debug(`downloaded ${formatBytes(size)}`);
     } catch (err: unknown) {
-      downloadSpinner.error('Download failed');
       throw new Error(`Download failed: ${(err as Error).message}`);
     }
 
-    try {
-      const zip = new AdmZip(tmpFile);
-      const entries = zip.getEntries();
-      log.debug(`archive entries: ${entries.length}`);
-      if (!entries.length) throw new Error('Empty archive');
+    progress.update('Extracting archive...');
+    const zip = new AdmZip(tmpFile);
+    const entries = zip.getEntries();
+    log.debug(`archive entries: ${entries.length}`);
+    if (!entries.length) throw new Error('Empty archive');
 
-      const hasMoco = entries.some((entry) => entry.entryName.toLowerCase().endsWith('.moco'));
-      const extension = hasMoco ? 'pdf' : 'epub';
-      const finalInfo = { ...info, extension };
-      const base = resolveBaseName(finalInfo);
-      const finalPath = finalBookPath(base, extension);
-      fs.mkdirSync(path.dirname(finalPath), { recursive: true });
-      log.debug(`type=${extension.toUpperCase()}`);
+    const hasMoco = entries.some((entry) => entry.entryName.toLowerCase().endsWith('.moco'));
+    const extension = hasMoco ? 'pdf' : 'epub';
+    const finalInfo = { ...info, extension };
+    const base = resolveBaseName(finalInfo);
+    const finalPath = finalBookPath(base, extension);
+    tmpOutput = path.join(path.dirname(finalPath), `.${base}.${randomUUID()}.part`);
+    fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+    log.debug(`type=${extension.toUpperCase()}`);
 
-      fs.rmSync(extractDir, { recursive: true, force: true });
-      // EPUB archives are passworded with the last 64 chars of the decrypted
-      // key (observed in real MDRM payloads); PDFs use the full password.
-      zip.extractAllTo(extractDir, true, false, hasMoco ? zipPassword : zipPassword.slice(-64));
+    fs.rmSync(extractDir, { recursive: true, force: true });
+    // EPUB archives are passworded with the last 64 chars of the decrypted
+    // key (observed in real MDRM payloads); PDFs use the full password.
+    zip.extractAllTo(extractDir, true, false, hasMoco ? zipPassword : zipPassword.slice(-64));
 
-      if (hasMoco) {
-        const mocoEntry = entries.find((entry) => entry.entryName.toLowerCase().endsWith('.moco'))!;
-        const pdfSpinner = spinner();
-        pdfSpinner.start('Decrypting PDF...');
-        try {
-          await decryptPdf(resolveEntryPath(extractDir, mocoEntry.entryName), finalPath, pdfPassword);
-          pdfSpinner.stop('PDF decrypted');
-          writeMetadata(finalInfo, finalPath, base);
-          return { path: finalPath, reused: false };
-        } catch (err: unknown) {
-          pdfSpinner.error('Decryption failed');
-          throw err;
-        }
-      }
-
-      const epubSpinner = spinner();
-      epubSpinner.start('Rebuilding EPUB archive...');
-      try {
-        // Rebuild the epub so mimetype is the first entry and stored
-        // (uncompressed) per the OCF spec. adm-zip's addFile() forces
-        // DEFLATED and writeZip() sorts entries alphabetically, so disable
-        // sorting and mark the mimetype entry STORED explicitly.
-        const epubZip = new AdmZip(undefined, { noSort: true });
-        const mimetypeContent = fs.readFileSync(path.join(extractDir, 'mimetype'));
-        const mimetypeEntry = epubZip.addFile('mimetype', mimetypeContent);
-        mimetypeEntry.header.method = 0; // STORED — never compress the mimetype
-        let fileCount = 1;
-        for (const entry of zip.getEntries()) {
-          if (entry.entryName.toLowerCase() === 'mimetype' || entry.isDirectory) continue;
-          const fullPath = resolveEntryPath(extractDir, entry.entryName);
-          if (fs.existsSync(fullPath)) {
-            epubZip.addLocalFile(fullPath, path.dirname(entry.entryName).replace(/\\/g, '/'));
-            fileCount++;
-          }
-        }
-        epubZip.writeZip(finalPath);
-        log.debug(`rebuilt EPUB with ${fileCount} files`);
-        epubSpinner.stop('EPUB rebuilt');
-        writeMetadata(finalInfo, finalPath, base);
-        return { path: finalPath, reused: false };
-      } catch (err: unknown) {
-        epubSpinner.error('Rebuild failed');
-        throw err;
-      }
-    } catch (error: unknown) {
-      throw new Error(`Failed to extract or decrypt archive: ${(error as Error).message}`);
+    if (hasMoco) {
+      const mocoEntry = entries.find((entry) => entry.entryName.toLowerCase().endsWith('.moco'))!;
+      progress.update('Decrypting PDF...');
+      await decryptPdf(resolveEntryPath(extractDir, mocoEntry.entryName), tmpOutput, pdfPassword);
+      replaceFile(tmpOutput, finalPath);
+      writeMetadata(finalInfo, finalPath, base);
+      progress.succeed(`Saved: ${finalPath}`);
+      return { path: finalPath, reused: false };
     }
+
+    progress.update('Rebuilding EPUB archive...');
+    // Rebuild the epub so mimetype is the first entry and stored
+    // (uncompressed) per the OCF spec. adm-zip's addFile() forces
+    // DEFLATED and writeZip() sorts entries alphabetically, so disable
+    // sorting and mark the mimetype entry STORED explicitly.
+    const epubZip = new AdmZip(undefined, { noSort: true });
+    const mimetypeContent = fs.readFileSync(path.join(extractDir, 'mimetype'));
+    const mimetypeEntry = epubZip.addFile('mimetype', mimetypeContent);
+    mimetypeEntry.header.method = 0; // STORED — never compress the mimetype
+    let fileCount = 1;
+    for (const entry of zip.getEntries()) {
+      if (entry.entryName.toLowerCase() === 'mimetype' || entry.isDirectory) continue;
+      const fullPath = resolveEntryPath(extractDir, entry.entryName);
+      if (fs.existsSync(fullPath)) {
+        epubZip.addLocalFile(fullPath, path.dirname(entry.entryName).replace(/\\/g, '/'));
+        fileCount++;
+      }
+    }
+    epubZip.writeZip(tmpOutput);
+    replaceFile(tmpOutput, finalPath);
+    log.debug(`rebuilt EPUB with ${fileCount} files`);
+    writeMetadata(finalInfo, finalPath, base);
+    progress.succeed(`Saved: ${finalPath}`);
+    return { path: finalPath, reused: false };
+  } catch (error: unknown) {
+    if (owns) progress.fail(`Failed: ${info.title}`);
+    if ((error as Error).message.startsWith('Download failed:')) throw error;
+    throw new Error(`Failed to extract or decrypt archive: ${(error as Error).message}`);
   } finally {
     fs.rmSync(extractDir, { recursive: true, force: true });
     fs.rmSync(tmpFile, { force: true });
+    if (tmpOutput) fs.rmSync(tmpOutput, { force: true });
+    stop();
   }
 }

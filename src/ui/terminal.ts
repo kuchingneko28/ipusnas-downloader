@@ -7,10 +7,10 @@
  *  - json:  machine-readable, one JSON object per line on stderr.
  */
 
-export type OutputMode = 'human' | 'plain' | 'json';
+export type TerminalMode = 'human' | 'plain' | 'json';
 
 interface TerminalState {
-  mode: OutputMode;
+  mode: TerminalMode;
   color: boolean;
   /** True when prompts are safe to show. */
   interactive: boolean;
@@ -33,8 +33,13 @@ function detectInteractive(): boolean {
   return Boolean(process.stdin.isTTY && process.stdout.isTTY);
 }
 
+/** Human when attached to a terminal, plain when piped; `--json` overrides later. */
+function detectMode(): TerminalMode {
+  return process.stdout.isTTY ? 'human' : 'plain';
+}
+
 const state: TerminalState = {
-  mode: 'human',
+  mode: detectMode(),
   color: detectColor(),
   interactive: detectInteractive(),
   quiet: false,
@@ -42,7 +47,7 @@ const state: TerminalState = {
 };
 
 export interface TerminalOptions {
-  mode?: OutputMode;
+  mode?: TerminalMode;
   color?: boolean;
   interactive?: boolean;
   quiet?: boolean;
@@ -99,7 +104,6 @@ function wrap(code: string, text: string): string {
 /** ANSI styles that disappear when color is disabled. */
 export const style = {
   dim: (text: string) => wrap('2', text),
-  bold: (text: string) => wrap('1', text),
   red: (text: string) => wrap('31', text),
   green: (text: string) => wrap('32', text),
   yellow: (text: string) => wrap('33', text),

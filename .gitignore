@@ -17,6 +17,8 @@ tsconfig.tsbuildinfo
 # Application Data
 downloads/
 config.json
+# Backups and atomic-write temp files may contain session tokens.
+config.json.*
 *.log
 
 # System

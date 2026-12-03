@@ -1,6 +1,7 @@
 import type { CAC } from 'cac';
 import { listAllShelf, searchBooks } from '../../api/client';
 import type { Book } from '../../api/types';
+import type { SearchOptions } from '../../core/types';
 import {
   isInteractive,
   isJson,
@@ -10,7 +11,8 @@ import {
   promptText,
   withSpinner,
 } from '../../ui';
-import { runCommand } from './run';
+import { runCommand } from '../run-command';
+import { ensureLogin } from './auth';
 import { borrowCommand } from './borrow';
 
 const PAGE = 25;
@@ -19,17 +21,11 @@ const log = logger.scope('search');
 type SelectValue = Book | '__next' | '__prev' | null;
 type ActionValue = 'borrow' | 'back' | null;
 
-export interface SearchOptions {
-  limit?: string;
-  offset?: string;
-  all?: boolean;
-}
-
-export interface SearchBook extends Book {
+interface SearchBook extends Book {
   borrowed: boolean;
 }
 
-export interface SearchResult {
+interface SearchResult {
   query: string;
   books: SearchBook[];
   offset: number;
@@ -47,6 +43,7 @@ function nonNegativeInt(value: string | undefined, fallback: number): number {
 }
 
 async function searchCommand(query?: string, options: SearchOptions = {}): Promise<SearchResult | undefined> {
+  await ensureLogin();
   const activeQuery = query || (await promptText('Search query'));
   if (!activeQuery) return undefined;
 
@@ -179,6 +176,6 @@ export function register(cli: CAC): void {
     .example('ipusnas search "prabowo"')
     .example('ipusnas search "prabowo" --all --json')
     .action(async (query: string | undefined, options: SearchOptions = {}) => {
-      await runCommand('Search', true, () => searchCommand(query, options));
+      await runCommand('Search', () => searchCommand(query, options));
     });
 }

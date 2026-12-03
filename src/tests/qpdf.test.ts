@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findQpdf } from '../utils/qpdf';
+import { getQpdfCommand } from '../utils/qpdf';
 
 const tempDirs: string[] = [];
 
@@ -13,7 +13,7 @@ afterEach(() => {
   }
 });
 
-describe('findQpdf', () => {
+describe('getQpdfCommand', () => {
   it('uses an explicit QPDF_PATH', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ipusnas-qpdf-'));
     tempDirs.push(directory);
@@ -21,6 +21,6 @@ describe('findQpdf', () => {
     fs.writeFileSync(binary, '');
     process.env.QPDF_PATH = binary;
 
-    expect(findQpdf()).toBe(binary);
+    expect(getQpdfCommand()).toBe(binary);
   });
 });

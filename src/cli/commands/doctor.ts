@@ -1,11 +1,12 @@
 import type { CAC } from 'cac';
 import fs from 'node:fs';
 import { isJwtExpired, jwtExpiresAt } from '../../api/auth';
-import { getConfigPath, getSession } from '../../core/config';
+import { checkFridaServer } from '../../core/frida';
+import { getConfigPath, getSession } from '../../core/session';
 import { maskEmail } from '../../utils/format';
-import { findQpdf, isQpdfAvailable } from '../../utils/qpdf';
+import { getQpdfCommand, isQpdfAvailable } from '../../utils/qpdf';
 import { AppError, isJson, logger, style } from '../../ui';
-import { runCommand } from './run';
+import { runCommand } from '../run-command';
 
 const log = logger.scope('doctor');
 
@@ -33,6 +34,27 @@ function describeToken(token: string | undefined, canRefresh: boolean): { label:
     : { label: `Expired ${expiry} (run \`ipusnas register --force\`)`, healthy: false };
 }
 
+function describeUserSession(
+  token: string | undefined,
+  refreshToken: string | undefined,
+  email: string | undefined,
+): { status: DoctorCheck['status']; detail: string; healthy: boolean } {
+  if (!token) {
+    return { status: 'missing', detail: 'Missing (run `ipusnas login`)', healthy: false };
+  }
+
+  const expiresAt = jwtExpiresAt(token);
+  const expiry = expiresAt ? expiresAt.toISOString().slice(0, 10) : 'unknown';
+  // Opaque legacy tokens have no expiry claim; treat them as usable.
+  if (!expiresAt || Date.now() < expiresAt.getTime()) {
+    return { status: 'ok', detail: `OK (${maskEmail(email)}, expires ${expiry})`, healthy: true };
+  }
+
+  return refreshToken && !isJwtExpired(refreshToken)
+    ? { status: 'warn', detail: `Expired ${expiry} (refreshes on next request)`, healthy: true }
+    : { status: 'missing', detail: `Expired ${expiry} (run \`ipusnas login\`)`, healthy: false };
+}
+
 function describeConfigFile(configPath: string): string {
   if (!fs.existsSync(configPath)) return `${configPath} (not created)`;
 
@@ -46,10 +68,23 @@ async function doctorCommand(): Promise<DoctorResult> {
   const session = getSession();
   const hasKey = !!session?.privatePem && !!session?.publicJwk;
   const token = describeToken(session?.attestationToken, !!session?.attestationRefreshToken);
-  const hasUser = !!session?.userToken;
+  const user = describeUserSession(session?.userToken, session?.user?.refresh_token, session?.email);
   const qpdfOk = isQpdfAvailable();
-  const qpdfPath = findQpdf();
+  const qpdfPath = getQpdfCommand();
   const frida = Bun.which('frida');
+  let fridaServer: DoctorCheck['status'] = 'warn';
+  let fridaServerDetail = 'Not checked';
+  if (frida) {
+    try {
+      await checkFridaServer();
+      fridaServer = 'ok';
+      fridaServerDetail = 'OK';
+    } catch (error: unknown) {
+      fridaServerDetail = `Not running (${(error as Error).message})`;
+    }
+  } else {
+    fridaServerDetail = 'Missing (install frida-tools)';
+  }
   const configPath = getConfigPath();
   const configDetail = describeConfigFile(configPath);
   const configStatus = configDetail.includes('not created')
@@ -73,8 +108,8 @@ async function doctorCommand(): Promise<DoctorResult> {
     { name: 'Attestation', status: attestationStatus, detail: token.label },
     {
       name: 'User session',
-      status: hasUser ? 'ok' : 'missing',
-      detail: hasUser ? `OK (${maskEmail(session?.email)})` : 'Missing (run `ipusnas login`)',
+      status: user.status,
+      detail: user.detail,
     },
     {
       name: 'QPDF',
@@ -85,6 +120,11 @@ async function doctorCommand(): Promise<DoctorResult> {
       name: 'Frida CLI',
       status: frida ? 'ok' : 'warn',
       detail: frida ? `OK (${frida})` : 'Missing (only needed for `register`)',
+    },
+    {
+      name: 'Frida server',
+      status: fridaServer,
+      detail: fridaServerDetail,
     },
   ];
 
@@ -102,7 +142,7 @@ async function doctorCommand(): Promise<DoctorResult> {
   }
 
   return {
-    healthy: hasKey && hasUser && qpdfOk && token.healthy,
+    healthy: hasKey && user.healthy && qpdfOk && token.healthy,
     configPath,
     checks,
   };
@@ -110,11 +150,11 @@ async function doctorCommand(): Promise<DoctorResult> {
 
 export function register(cli: CAC): void {
   cli
-    .command('doctor', 'Check session, attestation, and qpdf health')
+    .command('doctor', 'Check session, attestation, config, frida, and qpdf health')
     .example('ipusnas doctor --verbose')
     .example('ipusnas doctor --json')
     .action(async () => {
-      await runCommand('Doctor', false, async () => {
+      await runCommand('Doctor', async () => {
         const result = await doctorCommand();
         if (!result.healthy) {
           if (isJson()) {

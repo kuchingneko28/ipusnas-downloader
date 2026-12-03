@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { loginUser } from '../api/auth';
 import { listShelf, searchBooks } from '../api/client';
-import { getSession } from '../core/config';
+import { getSession } from '../core/session';
 
 const email = process.env.IPUSNAS_EMAIL;
 const password = process.env.IPUSNAS_PASSWORD;

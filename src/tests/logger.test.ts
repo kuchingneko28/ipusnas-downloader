@@ -48,15 +48,15 @@ afterEach(() => {
 });
 
 describe('logger levels and streams', () => {
-  it('writes user-facing output to stdout and diagnostics to stderr', () => {
+  it('writes all diagnostics to stderr, keeping stdout for data', () => {
     logger.info('hello');
     logger.success('ok');
     logger.step('step');
     logger.warn('careful');
     logger.error('boom');
 
-    expect(stdout).toBe('• hello\n✔ ok\n◆ step\n');
-    expect(stderr).toBe('▲ careful\n✖ boom\n');
+    expect(stdout).toBe('');
+    expect(stderr).toBe('• hello\n✔ ok\n◆ step\n▲ careful\n✖ boom\n');
   });
 
   it('hides debug output unless verbose is enabled', () => {
@@ -65,7 +65,7 @@ describe('logger levels and streams', () => {
 
     configureTerminal({ verbose: true });
     logger.debug('shown');
-    expect(stderr).toBe('· shown\n');
+    expect(stderr).toContain('· shown');
   });
 
   it('prefixes scoped loggers and nests scopes', () => {
@@ -105,8 +105,8 @@ describe('logger levels and streams', () => {
   it('uses ANSI colors in human mode when color is enabled', () => {
     configureTerminal({ mode: 'human', color: true, interactive: false, quiet: false, verbose: false });
     logger.success('ok');
-    expect(stdout).toContain('\x1b[32m');
-    expect(stdout).toContain('ok');
+    expect(stderr).toContain('\x1b[32m');
+    expect(stderr).toContain('ok');
   });
 });
 
@@ -119,8 +119,8 @@ describe('logger output modes', () => {
     logger.error('boom');
     logger.hint('fix it');
 
-    expect(stdout).toBe('info: hello\nok: ok\n');
-    expect(stderr).toBe('warn: careful\nerror: boom\nhint: fix it\n');
+    expect(stdout).toBe('');
+    expect(stderr).toBe('info: hello\nok: ok\nwarn: careful\nerror: boom\nhint: fix it\n');
   });
 
   it('emits one JSON object per line in json mode and redacts secrets', () => {
@@ -182,7 +182,7 @@ describe('frida line forwarding', () => {
     forwardFridaLine('[attest-session] {"access_token":"secret"}');
     forwardFridaLine('plain line');
 
-    expect(stderr).toBe('· [frida] hello\n');
+    expect(stderr).toContain('· [frida] hello');
     expect(stderr).not.toContain('secret');
   });
 });
@@ -195,7 +195,8 @@ describe('spinner and progress', () => {
     expect(stdout).toBe('');
 
     progress.stop('finished');
-    expect(stdout).toBe('ok: finished\n');
+    expect(stdout).toBe('');
+    expect(stderr).toBe('ok: finished\n');
   });
 
   it('throttles progress messages in plain mode', () => {
@@ -231,7 +232,8 @@ describe('spinner and progress', () => {
     configureTerminal({ mode: 'plain' });
     const result = await withSpinner('working', async () => 42, 'worked');
     expect(result).toBe(42);
-    expect(stdout).toBe('ok: worked\n');
+    expect(stdout).toBe('');
+    expect(stderr).toBe('ok: worked\n');
   });
 
   it('rethrows task failures without extra output', async () => {

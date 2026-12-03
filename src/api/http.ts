@@ -56,7 +56,8 @@ export async function httpFetch(
     } catch (error) {
       if (attempt >= maxRetries) {
         if (isTimeout(error)) {
-          throw new Error(`Request timed out after ${describeTimeout(timeoutMs)}`);
+          const target = typeof input === 'string' ? input : input.toString();
+          throw new Error(`Request timed out after ${describeTimeout(timeoutMs)} (${method} ${target})`);
         }
         throw error;
       }
